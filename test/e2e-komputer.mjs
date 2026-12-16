@@ -36,7 +36,10 @@ try {
     await page.locator('tbody tr', { hasText: 'Darek' }).click(); await btn('Ułóż trening').click(); await btn('Od zera').click(); await page.getByText('Dawno nierobione').waitFor(); await shot('9-plan-pusty')
     const hint = page.getByRole('button', { name: /^Dodaj: / }), name = (await hint.first().locator('b').innerText()); await hint.first().click(); await page.locator('main .it', { hasText: name }).waitFor(); assert.equal(await page.getByRole('button', { name: `Dodaj: ${name}`, exact: true }).count(), 0); await shot('10-plan')
     await btn('Ukryj').click(); assert.equal(await hint.count(), 0); await page.reload(); await btn('Pokaż dawno nierobione').click(); assert.ok(await hint.count() > 0)
-    await page.getByRole('button', { name: 'Usuń plan' }).click(); await page.getByRole('button', { name: /Na pewno/ }).click(); await btn('Podopieczni').click()
+    await page.getByRole('button', { name: 'Usuń trening' }).click(); await page.getByRole('button', { name: /Na pewno/ }).click(); await btn('Podopieczni').click()
+    // plany: robione przez kilka osób zostają wspólne, ale bez ciężarów
+    await btn('Plany').click(); assert.equal(await page.locator('main .row').count(), 2); await shot('11-plany'); await page.getByRole('button', { name: /Bench press/ }).click(); await page.getByLabel('Nazwa planu').waitFor()
+    assert.match(await page.locator('main .it', { hasText: 'BB bench press' }).innerText(), /\n5 pow\.\n/); assert.equal(await btn('Plany').getAttribute('aria-pressed'), 'true'); await shot('12-plan')
     // własna partia: dodanie, zmiana nazwy, połączenie
     await btn('Ćwiczenia').click(); await shot('5-cwiczenia'); await btn('+ Nowe ćwiczenie').click(); await page.getByLabel('Nazwa', { exact: true }).fill('Uginanie nadgarstków')
     await btn('+ Nowa partia').click(); await btn('Zapisz').click(); await page.getByText('Wpisz nazwę partii').waitFor(); await page.getByLabel('Nazwa nowej partii').fill('przedramiona'); assert.equal(await page.getByRole('alert').count(), 0); await shot('6-partia'); await btn('Zapisz').click()

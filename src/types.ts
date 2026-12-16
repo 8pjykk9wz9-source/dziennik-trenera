@@ -16,7 +16,7 @@ export interface Client extends Doc { name: string; hue: number; note: string }
 
 export interface PlanItem { exId: string; amount: Range | null; secs?: number; load: Range | null; goal?: number; note: string }
 export interface Block<T> { section: string; sets: Range; rest: number; items: T[] }
-/** clientId: plan ułożony dla jednej osoby. Bez niego plan jest wspólny. */
+/** Z clientId: trening przygotowany dla jednej osoby. Bez niego: plan, czyli szablon dla każdego, bez ciężarów. Nazwą planu jest title. */
 export interface Plan extends Doc { clientId?: string; name: string; title: string; order: number; blocks: Block<PlanItem>[] }
 
 /** amount 0 to seria niewykonana, a why mówi dlaczego. */

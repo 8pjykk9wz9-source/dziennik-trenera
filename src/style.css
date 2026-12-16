@@ -26,6 +26,7 @@ nav button{flex:1;border-radius:11px;font-weight:600;font-size:15px;text-align:c
 .two{display:flex;gap:8px}.two>*{flex:1}.two>.fit{flex:none}.stk{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
 .row,.card{display:flex;align-items:center;gap:12px;width:100%;background:var(--pl);border-radius:18px;padding:12px 14px;min-height:64px}.row.sm{min-height:56px;padding:8px 14px}.row.big{min-height:84px}.card{align-items:flex-start}
 .row>span:nth-child(2),.card>span:nth-child(2){flex:1}.row b,.card b{display:block;font-weight:620;overflow-wrap:anywhere}.row small,.card small{display:block}.row .time{font-size:24px;font-weight:740}.row .go{font-size:24px}.row .go.sm{font-size:16px}
+.row>.res{flex:1}.row>.res+.go{flex:none}
 .card .sets{margin-top:8px}
 .av{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:18px;flex:none}
 .c{--a:oklch(.86 .14 var(--h));--b:oklch(.77 .17 calc(var(--h) + 14));background:linear-gradient(150deg,var(--a),var(--b));color:#0b0b0c}.c small{color:#0b0b0cc9}
@@ -80,7 +81,7 @@ main.client{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:32px;alig
 .bar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:4px}.bar .chips{flex:none}
 table{width:100%;border-collapse:collapse;font-size:15px}th{text-align:left;font-weight:600;font-size:14px;color:var(--mut);padding:0 12px;height:40px;border-bottom:1px solid var(--pl2)}
 td{padding:8px 12px;border-bottom:1px solid var(--pl2);height:64px}td small{display:block}tbody tr{cursor:pointer}
-.who{display:flex;align-items:center;gap:12px;width:100%}.who b{font-weight:620}.res{flex:1}.row>.res+.go{flex:none}
+.who{display:flex;align-items:center;gap:12px;width:100%}.who b{font-weight:620}
 .tr{display:inline-flex;gap:6px;align-items:center;border-radius:99px;padding:3px 11px;font-weight:620;font-size:14px;background:var(--pl2);white-space:nowrap}.tr i{font-style:normal;font-weight:750}
 .tr.up{background:light-dark(#d5f5de,#12401f);color:light-dark(#0c5a25,#8ff0ab)}.tr.down{background:light-dark(#fde0e3,#4a161d);color:light-dark(#9c1322,#ffb0b8)}.tr.zero{background:none;color:var(--mut)}.tr.new{background:none;color:var(--mut);padding:0}
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addToPlan, dropItem, joinPrev, moveItem, newPlan, setSection, stale, whyText, sessionText, addExercise, editSet, finish, findExercises, fmtSets, hasTimer, lastSets, locate, logSet, progress, removeSet, startSession, skipRest, suggest, swapExercise, toggleWatch, trendOf, watchMs } from '../src/logic'
+import { addToPlan, dropItem, editItem, newTemplate, removeItem, strayPlan, joinPrev, moveItem, newPlan, setSection, stale, whyText, sessionText, addExercise, editSet, finish, findExercises, fmtSets, hasTimer, lastSets, locate, logSet, progress, removeSet, startSession, skipRest, suggest, swapExercise, toggleWatch, trendOf, watchMs } from '../src/logic'
 import type { Session } from '../src/types'
 import { catList, catName, hue, moveCat, toCat } from '../src/cats'
 import { data, ex } from './fixtures'
@@ -194,6 +194,20 @@ describe('układanie treningu', () => {
     expect(to(2, 0, { i: 1, j: 1 })).toEqual(['pre:c', 'main:a+d+b']); expect(to(1, 0, { i: 1, j: 2 })).toEqual(['pre:c', 'main:b+a', 'main:d'])
     expect(to(1, 0, { i: 3, j: null, section: 'main' })).toEqual(['pre:c', 'main:b', 'main:d', 'main:a']); expect(to(1, null, { i: 0, j: null, section: 'pre' })).toEqual(['pre:a+b', 'pre:c', 'main:d'])
     expect(to(0, 0, { i: 1, j: null, section: 'main' })).toEqual(['main:c', 'main:a+b', 'main:d']); expect(dropItem(p, 2, 0, { i: 3, j: null, section: 'main' })).toEqual(p); expect(dropItem(p, 1, 0, { i: 1, j: 0 })).toEqual(p)
+  })
+  it('plan z treningu nie niesie ciężarów ani uwag, a trening z planu nie zmienia planu', () => {
+    const { d, s } = past(0); s.blocks[0]!.items[0]!.note = 'boli bark'; s.blocks[0]!.items[1]!.comment = 'kolano'; d.sessions[s.id] = s
+    const t = newTemplate('Klatka', s), text = JSON.stringify(t); expect(ids(t)).toEqual(['main:a+b']); expect(t.clientId).toBeUndefined()
+    expect(text).not.toMatch(/boli|kolano|72|"k"/); expect(t.blocks[0]!.items.map((x) => [x.amount, x.load, x.note])).toEqual([[{ min: 8, max: 12 }, null, ''], [{ min: 6, max: 6 }, null, '']])
+    d.plans = { [t.id]: t }; const p = newPlan(d, 'k', t); expect([p.name, p.title, p.clientId]).toEqual(['#8', 'Klatka', 'k'])
+    const mine = editItem(removeItem(p, 0, 1), 0, 0, { amount: { min: 3, max: 3 } }); expect(ids(mine)).toEqual(['main:a']); expect(JSON.stringify(t)).toBe(text)
+    const run = startSession(d, 'k', p, 9), a = items(run)[0]!; expect(suggest(a, lastSets(d, 'k', 'a', a.ex)).weight).toBe(70); expect(suggest(a, lastSets(d, 'nowa', 'a', a.ex)).weight).toBeNull()
+  })
+  it('stary plan wspólny z ciężarami wraca do osoby, która go robiła', () => {
+    const { d, s } = past(0), other = { id: 'x', updatedAt: 1, name: 'X', hue: 0, note: '' }
+    expect(strayPlan(d)).toEqual({ ...d.plans.p, clientId: 'k' }); d.clients.x = other; expect(strayPlan(d)).toBeNull()
+    d.sessions[s.id] = s; expect(strayPlan(d)?.clientId).toBe('k'); d.sessions.x = { ...s, id: 'x', clientId: 'x' }; expect(strayPlan(d)).toBeNull()
+    delete d.sessions.x; d.plans.p = strayPlan(d)!; expect(strayPlan(d)).toBeNull(); d.plans = { t: newTemplate('T', s) }; expect(strayPlan(d)).toBeNull()
   })
   it('podpowiada tylko ćwiczenia nierobione od trzech tygodni', () => {
     const { d, s } = past(0); d.sessions[s.id] = s; const day = 86400000

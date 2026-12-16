@@ -20,11 +20,12 @@ const ago = (t: number) => {
 }
 
 export function Side({ openData }: { openData: () => void }) {
-  const at = ui.view.v === 'lib' ? 'lib' : 'home'
+  const v = ui.view, at = v.v === 'lib' ? 'lib' : v.v === 'plans' || (v.v === 'plan' && !ui.store.data.plans[v.id]?.clientId) ? 'plans' : 'home'
   return (
     <aside>
       <b class="logo">Dziennik trenera</b>
       <button aria-pressed={at === 'home'} onClick={() => ui.go({ v: 'home' })}>Podopieczni</button>
+      <button aria-pressed={at === 'plans'} onClick={() => ui.go({ v: 'plans' })}>Plany</button>
       <button aria-pressed={at === 'lib'} onClick={() => ui.go({ v: 'lib' })}>Ćwiczenia</button>
       <button class="end" onClick={openData}>Dane i konto</button>
     </aside>

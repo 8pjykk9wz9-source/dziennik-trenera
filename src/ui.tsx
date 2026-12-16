@@ -2,7 +2,7 @@ import type { ComponentChildren, VNode } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Store } from './store'
 
-export type View = { v: 'home' } | { v: 'lib' } | { v: 'client'; id: string } | { v: 'work'; id: string } | { v: 'sess'; id: string } | { v: 'plan'; id: string; client: string }
+export type View = { v: 'home' } | { v: 'lib' } | { v: 'plans' } | { v: 'client'; id: string } | { v: 'work'; id: string } | { v: 'sess'; id: string } | { v: 'plan'; id: string }
 interface Toast { text: string; undo?: () => void }
 
 /** Widok na komputer. Warunek wysokości wyklucza telefon obrócony poziomo. */

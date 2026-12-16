@@ -6,7 +6,7 @@ import { hue } from './cats'
 import { ExerciseList, openForm } from './exercises'
 import { ClientProgress, Overview, Side } from './desk'
 import { alive, fmtGoal, fmtSets, history, letters, sessionText, setCount, side, uid, whyText } from './logic'
-import { NewPlanSheet, PlanView, start } from './plan'
+import { NewPlanSheet, PlanView, start, Templates, TemplateSheet } from './plan'
 import { Store } from './store'
 import { Avatar, Danger, H, isWide, mmss, Sheet, ui, useNow, when } from './ui'
 import { liveSessions, SetSheet, Work } from './work'
@@ -17,9 +17,10 @@ const sw = { update: false }
 const applyUpdate = registerSW({ onNeedRefresh: () => { sw.update = true; ui.notify() } })
 
 const done = (clientId: string) => history(ui.store.data, clientId)
-const Tabs = ({ at }: { at: 'home' | 'lib' }) => isWide() ? null : (
+const Tabs = ({ at }: { at: 'home' | 'plans' | 'lib' }) => isWide() ? null : (
   <nav>
     <button aria-pressed={at === 'home'} onClick={() => ui.go({ v: 'home' })}>Podopieczni</button>
+    <button aria-pressed={at === 'plans'} onClick={() => ui.go({ v: 'plans' })}>Plany</button>
     <button aria-pressed={at === 'lib'} onClick={() => ui.go({ v: 'lib' })}>Ćwiczenia</button>
   </nav>
 )
@@ -96,8 +97,8 @@ function BackupSheet() {
 
 function ClientView({ id }: { id: string }) {
   const c = ui.store.data.clients[id]!, hist = done(id)
-  // Własny plan znika z listy po wykonaniu. Zostaje w historii, skąd można go użyć ponownie.
-  const plans = alive(ui.store.data.plans).filter((p) => p.blocks.length && (!p.clientId || (p.clientId === id && !hist.some((s) => s.planId === p.id)))).sort((a, b) => Number(!a.clientId) - Number(!b.clientId) || a.order - b.order)
+  // Przygotowany trening znika z listy po wykonaniu. Zostaje w historii, skąd można go użyć ponownie.
+  const ready = alive(ui.store.data.plans).filter((p) => p.blocks.length && p.clientId === id && !hist.some((s) => s.planId === p.id)).sort((a, b) => a.order - b.order)
   const live = liveSessions().find((s) => s.clientId === id)
   return (
     <>
@@ -108,10 +109,10 @@ function ClientView({ id }: { id: string }) {
         {live ? <button class="btn" onClick={() => ui.go({ v: 'work', id: live.id })}>Wróć do trwającego treningu</button> : <>
           <h2>Zacznij trening</h2>
           <div class="stk">
-            {plans.map((p) => { const n = hist.filter((s) => s.planId === p.id).length; return (
+            {ready.map((p) => (
               <div class="it" key={p.id}><button class="o" onClick={() => start(id, p)}>
-                <span class="lt grey">{p.name}</span><span><b>{p.title || p.name}</b><small>Ćwiczenia: {p.blocks.reduce((a, b) => a + b.items.length, 0)}{n ? ` · zrobiony ×${n}` : ''}</small></span><b class="go sm">Start</b>
-              </button><button class="ar" aria-label={`Zmień plan: ${p.title || p.name}`} onClick={() => ui.go({ v: 'plan', id: p.id, client: id })}>✎</button></div>) })}
+                <span class="lt grey">{p.name}</span><span><b>{p.title || p.name}</b><small>Ćwiczenia: {p.blocks.reduce((a, b) => a + b.items.length, 0)}</small></span><b class="go sm">Start</b>
+              </button><button class="ar" aria-label={`Zmień trening: ${p.title || p.name}`} onClick={() => ui.go({ v: 'plan', id: p.id })}>✎</button></div>))}
             <button class="btn" onClick={() => ui.open(() => <NewPlanSheet client={id} />)}>Ułóż trening</button>
             <button class="btn s" onClick={() => start(id, null)}>Pusty trening</button>
           </div></>}
@@ -147,6 +148,7 @@ function SessionView({ id }: { id: string }) {
             ))}
           </section>
         ))}
+        <button class="btn s" onClick={() => ui.open(() => <TemplateSheet from={s} />)}>Zrób z tego plan</button>
         <button class="btn s" onClick={copy}>Kopiuj jako tekst</button>
         <Danger label="Usuń z historii" onConfirm={() => { ui.store.remove('sessions', id); back() }} />
       </main>
@@ -166,9 +168,11 @@ function Library() {
 function Screen() {
   const v = ui.view, d = ui.store.data
   if (v.v === 'lib') return <Library />
+  if (v.v === 'plans') return <><Templates /><Tabs at="plans" /></>
   if (v.v === 'client' && d.clients[v.id] && !d.clients[v.id]!.deleted) return <ClientView key={v.id} id={v.id} />
   if ((v.v === 'work' || v.v === 'sess') && d.sessions[v.id] && !d.sessions[v.id]!.deleted) return d.sessions[v.id]!.endedAt ? <SessionView key={v.id} id={v.id} /> : <Work key={v.id} id={v.id} />
-  if (v.v === 'plan' && d.plans[v.id] && !d.plans[v.id]!.deleted && d.clients[v.client]) return <PlanView key={v.id} id={v.id} client={v.client} />
+  const p = v.v === 'plan' ? d.plans[v.id] : undefined, owner = p?.clientId ? d.clients[p.clientId] : undefined
+  if (p && !p.deleted && (!p.clientId || (owner && !owner.deleted))) return <PlanView key={p.id} id={p.id} />
   return <Home />
 }
 function App() {

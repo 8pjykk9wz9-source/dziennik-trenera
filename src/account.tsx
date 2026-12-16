@@ -1,15 +1,23 @@
 import { useRef, useState } from 'preact/hooks'
 import { Cloud, CloudError } from './cloud'
 import { CLOUD } from './config'
+import { strayPlan } from './logic'
 import { Sync } from './sync'
 import { isWide, Sheet, ui } from './ui'
 
 const cloud = CLOUD.url ? new Cloud(CLOUD.url, CLOUD.key) : null
 let sync: Sync | null = null
 
+/** Po zalogowaniu czeka na komplet danych z chmury, żeby nie przypisać treningu złej osobie. */
+function tidy() {
+  if (ui.store.owner && sync?.status !== 'ok') return
+  const p = strayPlan(ui.store.data)
+  if (p) ui.store.put('plans', p) // zapis woła tidy ponownie, aż nic nie zostanie
+}
 export function startSync() {
+  ui.store.subscribe(tidy); tidy()
   if (!cloud) return
-  sync = new Sync(ui.store, cloud, ui.notify)
+  sync = new Sync(ui.store, cloud, () => { tidy(); ui.notify() })
   ui.store.subscribe(() => { if (ui.store.owner && ui.store.pending().length) sync!.later() })
   addEventListener('online', () => sync!.later(0))
   document.addEventListener('visibilitychange', () => sync!.later(0))

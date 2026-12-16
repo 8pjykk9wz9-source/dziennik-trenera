@@ -170,20 +170,39 @@ export const history = (data: Data, clientId: string) =>
   alive(data.sessions).filter((s) => s.clientId === clientId && s.endedAt).sort((a, b) => b.startedAt - a.startedAt)
 
 /* ---- układanie treningu ---- */
-/** Nowy plan dla jednej osoby: pusty albo z gotowego planu lub zakończonego treningu. Wyniki stają się celem, nie wynikiem. */
-export function newPlan(data: Data, clientId: string, from: Plan | Session | null): Plan {
-  const names = [...alive(data.sessions).filter((s) => s.clientId === clientId), ...alive(data.plans).filter((p) => !p.clientId || p.clientId === clientId)].map((x) => x.name)
-  const top = Math.max(0, ...names.map((n) => Number(/^#(\d+)$/.exec(n)?.[1] ?? 0)))
-  const items = (b: Block<PlanItem | SessionItem>): PlanItem[] => b.items.map((t) => {
+/** Same ćwiczenia i cele, bez wyników. Z wykonanego treningu bierze ciężar, który był ostatnio największy. */
+const outline = (from: Plan | Session | null): Plan['blocks'] => (from?.blocks ?? []).map((b: Block<PlanItem | SessionItem>) => ({
+  section: b.section, sets: { ...b.sets }, rest: b.rest, items: b.items.map((t): PlanItem => {
     if (!('sets' in t)) return structuredClone(t)
     const done = t.sets.filter((x) => x.amount > 0), n = done.map((x) => x.amount), w = done.flatMap((x) => x.weight ?? [])
     const out: PlanItem = { exId: t.exId, amount: t.amount ?? (n.length ? { min: Math.min(...n), max: Math.max(...n) } : null), load: w.length && t.ex.weight !== 'none' ? { min: Math.max(...w), max: Math.max(...w) } : t.load, note: t.note }
     const secs = t.secs ?? done[0]?.secs
     if (secs !== undefined) out.secs = secs
     return out
-  })
-  const blocks = (from?.blocks ?? []).map((b: Block<PlanItem | SessionItem>) => ({ section: b.section, sets: { ...b.sets }, rest: b.rest, items: items(b) }))
+  }),
+}))
+const mapItems = (blocks: Plan['blocks'], f: (t: PlanItem) => PlanItem) => blocks.map((b) => ({ ...b, items: b.items.map(f) }))
+/** Trening dla jednej osoby: pusty, z planu albo z jej poprzedniego treningu. Plan nie ma ciężarów: podpowie je historia tej osoby. */
+export function newPlan(data: Data, clientId: string, from: Plan | Session | null): Plan {
+  const names = [...alive(data.sessions), ...alive(data.plans)].filter((x) => x.clientId === clientId).map((x) => x.name)
+  const top = Math.max(0, ...names.map((n) => Number(/^#(\d+)$/.exec(n)?.[1] ?? 0)))
+  const blocks = from && !from.clientId ? mapItems(outline(from), (t) => ({ ...t, load: null })) : outline(from)
   return { id: uid(), updatedAt: 0, clientId, name: top ? `#${top + 1}` : `Trening ${names.length + 1}`, title: from?.title ?? '', order: top + 1, blocks }
+}
+/** Plan do użycia u każdego. Ciężary i uwagi jednej osoby do niego nie przechodzą. */
+export const newTemplate = (title: string, from: Plan | Session | null): Plan => ({
+  id: uid(), updatedAt: 0, name: '', title, order: 0, blocks: mapItems(outline(from), ({ goal: _, ...t }) => ({ ...t, load: null, note: '' })),
+})
+export const templates = (data: Data) => alive(data.plans).filter((p) => !p.clientId).sort((a, b) => a.title.localeCompare(b.title, 'pl'))
+/** Do wersji 0.8 trening jednej osoby mógł być planem wspólnym. Poznajemy go po ciężarach i oddajemy tej osobie. Gdy nie wiadomo komu, zostaje planem. */
+export function strayPlan(data: Data): Plan | null {
+  for (const p of alive(data.plans)) {
+    if (p.clientId || !p.blocks.some((b) => b.items.some((t) => t.load))) continue
+    const people = alive(data.clients).map((c) => c.id), did = new Set(alive(data.sessions).filter((s) => s.planId === p.id).map((s) => s.clientId))
+    const who = did.size ? [...did] : people
+    if (who.length === 1 && people.includes(who[0]!)) return { ...p, clientId: who[0]! }
+  }
+  return null
 }
 const withBlocks = (p: Plan, blocks: Plan['blocks']): Plan => ({ ...p, blocks: blocks.filter((b) => b.items.length) })
 export const editBlock = (p: Plan, i: number, x: Partial<Pick<Block<PlanItem>, 'sets' | 'rest'>>) =>

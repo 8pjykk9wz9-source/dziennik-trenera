@@ -44,5 +44,10 @@ try {
   await b.btn('Wróć').click(); await b.btn('Dane i konto').click(); await b.btn('Wyloguj').click(); await b.page.getByRole('button', { name: /Na pewno/ }).click()
   await b.page.getByText('Nie ma jeszcze podopiecznych').waitFor(); await b.shot('c7-wylogowany'); await b.page.reload(); await b.page.getByText('Nie ma jeszcze podopiecznych').waitFor(); assert.equal(await sets(), 4)
   assert.equal(await b.page.evaluate(() => [...document.querySelectorAll('main')].some((m) => m.scrollWidth > m.clientWidth)), false)
+  // w chmurze są jeszcze wspólne plany sprzed 0.9: po zalogowaniu wracają do właściciela, niczego nie kasując
+  const plans = async () => (await c.docs(mail)).filter((d) => d.col === 'plans').map((d) => [d.data.clientId ?? null, !!d.data.deleted, d.data.blocks.length])
+  const was = await plans(); await c.db.query("update docs set data = data - 'clientId' where col = 'plans'"); assert.deepEqual((await plans()).map((x) => x[0]), [null, null])
+  const d = await open(newDir()); await d.btn('Zaloguj się i włącz kopię w chmurze').click(); await login(d, mail, PASS); await d.page.waitForTimeout(4000)
+  assert.deepEqual((await plans()).sort(), was.sort()); assert.ok(was.every((x) => x[0] && !x[1])); await d.ctx.close()
   assert.deepEqual(errors, []); await a.ctx.close(); await b.ctx.close(); console.log('OK: logowanie i chmura')
 } finally { process.kill(-server.pid); await c.close() }
