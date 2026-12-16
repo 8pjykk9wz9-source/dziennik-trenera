@@ -1,0 +1,78 @@
+// Pełny trening w silniku Safari: node test/e2e.mjs <plik-startowy.json> [folder na zrzuty]
+import { spawn } from 'node:child_process'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import assert from 'node:assert/strict'
+import { devices, webkit } from 'playwright'
+const [file, shots] = process.argv.slice(2)
+const server = spawn('npx', ['vite', 'preview', '--port', '4199', '--strictPort'], { stdio: 'ignore', detached: true })
+const dir = mkdtempSync(join(tmpdir(), 'dziennik-')), errors = []
+const { defaultBrowserType: _, ...phone } = devices['iPhone 14']
+const launch = async (scheme = 'light') => {
+  const ctx = await webkit.launchPersistentContext(dir, { ...phone, colorScheme: scheme }), page = ctx.pages()[0] ?? await ctx.newPage()
+  page.on('pageerror', (e) => errors.push(String(e))); page.setDefaultTimeout(6000)
+  for (let i = 0; ; i++) try { await page.goto('http://localhost:4199/'); break } catch (e) { if (i > 20) throw e; await new Promise((r) => setTimeout(r, 300)) }
+  return { ctx, page }
+}
+const shot = (p, n) => shots && p.screenshot({ path: join(shots, n + '.png') })
+try {
+  let { ctx, page } = await launch()
+  const save = () => page.getByRole('button', { name: /^Zapisz serię \d/ }), sets = () => page.locator('.now .sets button')
+  const tapSave = async () => { await page.waitForTimeout(520); await save().click() }
+  await page.getByRole('button', { name: 'Wczytaj dane z pliku' }).click()
+  await page.locator('input[type=file]').setInputFiles(file)
+  await page.getByText(/Wczytano pozycje/).waitFor()
+  await page.getByRole('button', { name: 'Zamknij' }).click(); await shot(page, '1-lista')
+  await page.locator('.row:has(.av)').first().click(); await shot(page, '2-plany')
+  await page.getByRole('button', { name: /#35/ }).click()
+  await page.getByText('Side lying hip IR').first().waitFor(); await shot(page, '3-trening')
+  // jedno stuknięcie = jedna seria i następne ćwiczenie; podwójne nie zapisuje drugiej
+  await save().dblclick(); await page.getByText(/Zapisano: 60 s/).waitFor()
+  assert.match(await page.locator('.now b').first().innerText(), /alternatywka/)
+  assert.equal(await page.locator('.it .q i').first().innerText(), '1/2')
+  assert.equal(await sets().count(), 0)
+  // zmiana ciężaru plusem i zapis: przerwa rusza po rundzie
+  await page.waitForTimeout(520); await page.getByRole('button', { name: 'Ciężar: więcej' }).click(); await tapSave()
+  await page.getByText(/Zapisano: 7 kg na rękę × 6/).waitFor(); await page.locator('.rest').waitFor()
+  // cofnięcie
+  await page.waitForTimeout(520); await page.getByRole('button', { name: 'Cofnij' }).click(); assert.match(await page.locator('.now b').first().innerText(), /alternatywka/)
+  assert.equal(await page.locator('.rest').count(), 0)
+  await tapSave(); await page.locator('.rest').waitFor(); assert.match(await page.locator('.rest strong').innerText(), /^1:(30|2\d)$/); await shot(page, '4-przerwa')
+  // zamknięcie aplikacji w połowie
+  await ctx.close(); ({ ctx, page } = await launch('dark'))
+  await page.getByRole('button', { name: /^Zapisz serię 2 z 2/ }).waitFor(); await page.locator('.rest').waitFor()
+  assert.equal(await page.locator('.it .q i').first().innerText(), '1/2'); await shot(page, '5-po-powrocie')
+  // poprawa serii
+  await tapSave(); await page.waitForTimeout(520); await sets().first().click(); await page.getByRole('button', { name: /^\+?7 kg/ }).last().click()
+  await page.getByLabel('Inna wartość').fill('6,5'); await page.getByRole('button', { name: 'OK', exact: true }).click()
+  await page.getByRole('button', { name: /6,5 kg na rękę/ }).last().waitFor(); await shot(page, '6-poprawa'); await page.getByRole('button', { name: 'Gotowe' }).click()
+  // stoper
+  await page.waitForTimeout(520); await page.locator('.it .o', { hasText: 'SL chair iso' }).click(); await page.getByRole('button', { name: 'Włącz stoper' }).click(); await page.waitForTimeout(2100); await save().click()
+  await page.getByText(/Zapisano: 4 kg na rękę × 2 s/).waitFor(); await page.waitForTimeout(520)
+  // nowe ćwiczenie w trakcie
+  await page.getByRole('button', { name: '+ Ćwiczenie' }).click(); await page.getByLabel('Szukaj ćwiczenia').fill('Test ławki'); await shot(page, '7-dodaj')
+  await page.getByRole('button', { name: /\+ Nowe: Test ławki/ }).click(); await shot(page, '8-nowe'); await page.getByRole('button', { name: 'Zapisz', exact: true }).click()
+  await page.locator('.now', { hasText: 'Test ławki' }).waitFor(); assert.match(await page.locator('.stp .v').first().innerText(), /—/)
+  await page.getByRole('button', { name: 'Ciężar: więcej' }).click(); await page.waitForTimeout(700); await tapSave()
+  await page.getByText(/Zapisano: 2,5 kg × 8 pow/).waitFor()
+  // dokończenie wszystkiego jednym przyciskiem
+  for (let i = 0; i < 60 && await save().count(); i++) await tapSave()
+  await page.getByText('Wszystkie serie z planu zapisane').waitFor(); await page.waitForTimeout(520)
+  await page.getByRole('button', { name: 'Zakończ' }).click(); await page.getByRole('button', { name: 'Zakończ i zapisz' }).click()
+  await page.getByText(/serie: /).waitFor(); assert.equal(await page.locator('.toast').count(), 0); await shot(page, '9-historia')
+  const before = await page.locator('main').innerText()
+  assert.match(before, /BB bench press\n75 kg × 5, 5 pow\./); assert.match(before, /20 lbs × 12, 12 pow\./); assert.match(before, /4 × 3 s, 4 × 3 s/)
+  // zmiana nazwy nie rusza historii; drugi trening podpowiada ostatnie wyniki
+  await page.getByRole('button', { name: 'Wróć' }).click(); await page.getByRole('button', { name: 'Wróć' }).click()
+  await page.getByRole('button', { name: 'Ćwiczenia', exact: true }).click(); await page.getByLabel('Szukaj ćwiczenia').fill('bench press'); await shot(page, '10-cwiczenia')
+  await page.getByRole('button', { name: /^BB bench press/ }).click(); await page.getByLabel('Nazwa', { exact: true }).fill('Wyciskanie'); await shot(page, '11-ustawienia')
+  await page.getByRole('button', { name: 'Zapisz', exact: true }).click()
+  await page.getByRole('button', { name: 'Podopieczni', exact: true }).click(); await page.locator('.row:has(.av)').first().click()
+  await page.getByRole('button', { name: /serie:/ }).click(); assert.equal(await page.locator('main').innerText(), before)
+  await page.getByRole('button', { name: 'Wróć' }).click(); await page.getByRole('button', { name: /#35.*Start/ }).click()
+  await page.locator('.it .o', { hasText: 'Wyciskanie' }).click(); await page.getByText('Ostatnio 75 kg × 5, 5 pow.').waitFor(); await shot(page, '12-ostatnio')
+  // nic nie wystaje poza ekran
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('main')].some((m) => m.scrollWidth > m.clientWidth)), false)
+  assert.deepEqual(errors, []); await ctx.close(); console.log('OK: cały trening przeszedł')
+} finally { process.kill(-server.pid) }

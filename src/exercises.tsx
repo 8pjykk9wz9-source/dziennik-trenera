@@ -1,0 +1,85 @@
+import { useState } from 'preact/hooks'
+import { CATS, catName, hue } from './cats'
+import { findExercises, norm, uid, unitOf } from './logic'
+import type { ExConfig, Exercise, Measure, WeightKind } from './types'
+import { Chips, H, Sheet, ui } from './ui'
+
+const MEASURES: [Measure, string][] = [['reps', 'Powtórzenia'], ['time', 'Czas'], ['repsTime', 'Powtórzenia × czas'], ['distance', 'Dystans']]
+const WEIGHTS: [WeightKind, string][] = [['none', 'Bez ciężaru'], ['total', 'Łączny'], ['perHand', 'Na rękę'], ['added', 'Dodatkowy']]
+const PRESETS: [string, Measure, WeightKind][] = [
+  ['Ciężar × powtórzenia', 'reps', 'total'], ['Same powtórzenia', 'reps', 'none'], ['Czas', 'time', 'none'], ['Czas z ciężarem', 'time', 'total'],
+]
+export const blank = (name = '', cat = 'hpush'): Exercise => ({
+  id: uid(), updatedAt: 0, name, aliases: [], cat, measure: 'reps', weight: 'total', unit: 'kg', step: 2.5, perSide: false, rir: false,
+})
+export const describe = (e: ExConfig) =>
+  [e.weight === 'none' ? '' : `${e.weight === 'added' ? '+' : ''}${e.unit}${e.weight === 'perHand' ? ' na rękę' : ''}`, e.measure === 'repsTime' ? 'pow. × s' : unitOf(e)]
+    .filter(Boolean).join(' × ') + (e.perSide ? ', na stronę' : '')
+
+export function ExerciseForm({ start, isNew, onSave }: { start: Exercise; isNew: boolean; onSave: (e: Exercise) => void }) {
+  const [e, set] = useState(start)
+  const [aliases, setAliases] = useState(start.aliases.join(', '))
+  const [more, setMore] = useState(!isNew)
+  const [err, setErr] = useState('')
+  const up = (p: Partial<Exercise>) => set({ ...e, ...p })
+  const save = () => {
+    const name = e.name.trim()
+    if (!name) return setErr('Wpisz nazwę ćwiczenia.')
+    const twin = Object.values(ui.store.data.exercises).find((x) => !x.deleted && x.id !== e.id && [x.name, ...x.aliases].some((n) => norm(n) === norm(name)))
+    if (twin) return setErr(`Takie ćwiczenie już jest: ${twin.name}.`)
+    const doc = { ...e, name, aliases: aliases.split(',').map((a) => a.trim()).filter(Boolean) }
+    ui.store.put('exercises', doc); onSave(doc)
+  }
+  return (
+    <Sheet title={isNew ? 'Nowe ćwiczenie' : 'Ustawienia ćwiczenia'}>
+      <label><span class="lab">Nazwa</span><input value={e.name} onInput={(x) => up({ name: x.currentTarget.value })} /></label>
+      {isNew && !more && <div><span class="lab">Typ</span>
+        <Chips options={PRESETS.map((p, i) => [i, p[0]])} value={PRESETS.findIndex((p) => p[1] === e.measure && p[2] === e.weight)}
+          onPick={(i) => up({ measure: PRESETS[i]![1], weight: PRESETS[i]![2] })} /></div>}
+      {more && <>
+        <div><span class="lab">Co zapisujemy</span><Chips options={MEASURES} value={e.measure} onPick={(measure) => up({ measure })} /></div>
+        <div><span class="lab">Ciężar</span><Chips options={WEIGHTS} value={e.weight} onPick={(weight) => up({ weight })} />
+          {e.weight === 'added' && <p class="mut">Np. do masy ciała albo na sztangę.</p>}</div>
+        {e.weight !== 'none' && <>
+          <div><span class="lab">Jednostka</span><Chips options={[['kg', 'kg'], ['lbs', 'lbs']]} value={e.unit} onPick={(unit) => up({ unit })} /></div>
+          <div><span class="lab">Krok plusa i minusa</span><Chips options={[0.5, 1, 1.25, 2.5, 5].map((n) => [n, String(n).replace('.', ',')])} value={e.step} onPick={(step) => up({ step })} /></div>
+        </>}
+      </>}
+      <div class="chips w">
+        <button class="chip" aria-pressed={e.perSide} onClick={() => up({ perSide: !e.perSide })}>Na stronę</button>
+        {more && <button class="chip" aria-pressed={e.rir} onClick={() => up({ rir: !e.rir })}>RIR przy zapisie</button>}
+        {!more && <button class="chip" onClick={() => setMore(true)}>Więcej ustawień…</button>}
+      </div>
+      <div><span class="lab">Partia</span><Chips options={Object.entries(CATS).map(([k, [n, h]]) => [k, n, h])} value={e.cat} onPick={(cat) => up({ cat })} /></div>
+      {more && <label><span class="lab">Inne nazwy, po przecinku</span><input value={aliases} onInput={(x) => setAliases(x.currentTarget.value)} /></label>}
+      {!isNew && <p class="mut">Zmiany zadziałają od następnego treningu. Zapisane wyniki się nie zmienią.</p>}
+      {err && <p class="err" role="alert">{err}</p>}
+      <button class="btn" onClick={save}>Zapisz</button>
+    </Sheet>
+  )
+}
+
+export function ExerciseList({ onPick, onNew, extra }: { onPick: (e: Exercise) => void; onNew: (e: Exercise) => void; extra?: (e: Exercise) => string }) {
+  const [q, setQ] = useState(''), [cat, setCat] = useState('')
+  const list = findExercises(ui.store.data, q, cat)
+  return (
+    <>
+      <input type="search" placeholder="Szukaj lub wpisz nowe" aria-label="Szukaj ćwiczenia" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
+      <div class="chips">
+        <button class="chip" aria-pressed={!cat} onClick={() => setCat('')}>Wszystkie</button>
+        {Object.entries(CATS).map(([k, [n, h]]) => <button class="chip" key={k} aria-pressed={cat === k} onClick={() => setCat(k)}><span class="dot c" style={H(h)} />{n}</button>)}
+      </div>
+      <div class="stk">
+        {list.map((e) => (
+          <button class="row sm" key={e.id} onClick={() => onPick(e)}>
+            <span class="dot c" style={H(hue(e.cat))} /><span><b>{e.name}</b><small>{catName(e.cat)} · {extra?.(e) || describe(e)}</small></span>
+          </button>
+        ))}
+        {!list.length && <p class="mut">Nie ma takiego ćwiczenia.</p>}
+        <button class="btn s" onClick={() => onNew(blank(q.trim(), cat || 'hpush'))}>+ Nowe{q.trim() ? `: ${q.trim()}` : ' ćwiczenie'}</button>
+      </div>
+    </>
+  )
+}
+export const openForm = (e: Exercise, isNew: boolean, done: (e: Exercise) => void) =>
+  ui.open(() => <ExerciseForm key={e.id} start={e} isNew={isNew} onSave={done} />)

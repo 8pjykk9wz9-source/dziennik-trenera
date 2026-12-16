@@ -1,0 +1,148 @@
+import type { Block, Data, Doc, ExConfig, Exercise, Plan, PlanItem, Range, Session, SessionItem, SetRec } from './types'
+
+export const uid = () => crypto.randomUUID()
+export const nf = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',')
+export const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l')
+export const alive = <T extends Doc>(r: Record<string, T>): T[] => Object.values(r).filter((d) => !d.deleted)
+export const range = (r: Range) => (r.min === r.max ? nf(r.min) : `${nf(r.min)}–${nf(r.max)}`)
+
+export const configOf = (e: ExConfig): ExConfig => ({
+  name: e.name, cat: e.cat, measure: e.measure, weight: e.weight, unit: e.unit, step: e.step, perSide: e.perSide, rir: e.rir,
+})
+
+/* ---- opis wyników ---- */
+export const unitOf = (e: ExConfig) => (e.measure === 'time' ? 's' : e.measure === 'distance' ? 'm' : 'pow.')
+export const side = (e: ExConfig) => (e.perSide ? ' / str.' : '')
+export const fmtWeight = (v: string, e: ExConfig) =>
+  `${e.weight === 'added' ? '+' : ''}${v} ${e.unit}${e.weight === 'perHand' ? ' na rękę' : ''}`
+export function fmtSets(sets: SetRec[], e: ExConfig): string {
+  const groups: { w: number | null; a: string[] }[] = []
+  for (const s of sets) {
+    const a = e.measure === 'repsTime' ? `${nf(s.amount)} × ${nf(s.secs ?? 0)} s` : nf(s.amount)
+    const last = groups.at(-1)
+    if (last && last.w === s.weight) last.a.push(a)
+    else groups.push({ w: s.weight, a: [a] })
+  }
+  return groups.map((g) => {
+    const amount = g.a.join(', ') + (e.measure === 'repsTime' ? '' : ` ${unitOf(e)}`)
+    return e.weight === 'none' || g.w === null ? amount : `${fmtWeight(nf(g.w), e)} × ${amount}`
+  }).join(' · ')
+}
+export function fmtGoal(t: PlanItem, e: ExConfig): string {
+  const p: string[] = []
+  if (t.amount) p.push(e.measure === 'repsTime' ? `${range(t.amount)} × ${nf(t.secs ?? 0)} s` : `${range(t.amount)} ${unitOf(e)}`)
+  if (t.load && e.weight !== 'none') p.push(fmtWeight(range(t.load), e))
+  return p.join(' · ') + side(e)
+}
+
+/* ---- przebieg treningu ---- */
+export const goalOf = (b: Block<SessionItem>, t: SessionItem) => t.goal ?? b.sets.max
+export function locate(s: Session, itemId: string | null) {
+  for (const [i, b] of s.blocks.entries()) {
+    const j = b.items.findIndex((t) => t.id === itemId)
+    if (j >= 0) return { i, j, b, t: b.items[j]! }
+  }
+  return null
+}
+
+/** Ostatnie serie tego ćwiczenia. Pomija trwające treningi i wyniki zapisane w innych jednostkach. */
+export function lastSets(data: Data, clientId: string, exId: string, ex: ExConfig, exceptId = ''): SetRec[] {
+  const past = alive(data.sessions)
+    .filter((s) => s.clientId === clientId && s.endedAt && s.id !== exceptId)
+    .sort((a, b) => b.startedAt - a.startedAt)
+  for (const s of past) for (const b of s.blocks) for (const t of b.items) {
+    if (t.exId === exId && t.sets.length && t.ex.measure === ex.measure && t.ex.weight === ex.weight && t.ex.unit === ex.unit) return t.sets
+  }
+  return []
+}
+
+export interface Draft { amount: number; secs: number; weight: number | null; rir?: number }
+/** Podpowiedź, nie wynik: najpierw dzisiejsza seria, potem cel z planu, na końcu ostatni trening. Z zakresu bierze dolną wartość. */
+export function suggest(t: SessionItem, last: SetRec[]): Draft {
+  const n = t.sets.length, prev = t.sets[n - 1]
+  const followsLast = !t.load && prev && last[n] && t.sets.every((s, i) => last[i]?.weight === s.weight)
+  let weight: number | null = null
+  if (t.ex.weight !== 'none') {
+    weight = followsLast ? last[n]!.weight : prev ? prev.weight : t.load ? t.load.min : last[0]?.weight ?? (t.ex.weight === 'added' ? 0 : null)
+  }
+  const fallback = t.ex.measure === 'time' ? 30 : t.ex.measure === 'distance' ? 5 : 8
+  return {
+    weight,
+    amount: t.amount?.min ?? prev?.amount ?? last[0]?.amount ?? fallback,
+    secs: t.secs ?? prev?.secs ?? last[0]?.secs ?? 5,
+  }
+}
+
+function nextItem(s: Session, i: number, j: number): string | null {
+  const open = (b: Block<SessionItem>, t: SessionItem) => t.sets.length < goalOf(b, t)
+  const b = s.blocks[i]!
+  for (let q = 1; q <= b.items.length; q++) {
+    const t = b.items[(j + q) % b.items.length]!
+    if (open(b, t)) return t.id
+  }
+  for (const z of [...s.blocks.slice(i + 1), ...s.blocks.slice(0, i)]) {
+    const t = z.items.find((x) => open(z, x))
+    if (t) return t.id
+  }
+  return null
+}
+
+const mapItem = (s: Session, id: string, f: (t: SessionItem) => SessionItem): Session => ({
+  ...s, blocks: s.blocks.map((b) => ({ ...b, items: b.items.map((t) => (t.id === id ? f(t) : t)) })),
+})
+
+export function logSet(s: Session, itemId: string, d: Draft, now: number, by = 'trener'): Session {
+  const at = locate(s, itemId)
+  if (!at) return s
+  const set: SetRec = { id: uid(), amount: d.amount, weight: at.t.ex.weight === 'none' ? null : d.weight, at: now, by }
+  if (at.t.ex.measure === 'repsTime') set.secs = d.secs
+  if (d.rir !== undefined) set.rir = d.rir
+  const next = mapItem(s, itemId, (t) => ({ ...t, sets: [...t.sets, set] }))
+  const b = next.blocks[at.i]!, n = at.t.sets.length + 1
+  const roundDone = b.items.every((t) => t.sets.length >= Math.min(n, goalOf(b, t)))
+  const cur = nextItem(next, at.i, at.j)
+  return { ...next, cur, watch: null, rest: cur && roundDone && b.rest ? { end: now + b.rest * 1000, len: b.rest } : s.rest }
+}
+export const editSet = (s: Session, itemId: string, setId: string, patch: Partial<SetRec>) =>
+  mapItem(s, itemId, (t) => ({ ...t, sets: t.sets.map((x) => (x.id === setId ? { ...x, ...patch } : x)) }))
+export const removeSet = (s: Session, itemId: string, setId: string) =>
+  mapItem(s, itemId, (t) => ({ ...t, sets: t.sets.filter((x) => x.id !== setId) }))
+
+export function startSession(data: Data, clientId: string, plan: Plan | null, now: number): Session {
+  const blocks = (plan?.blocks ?? []).map((b) => ({
+    ...b, items: b.items.flatMap((p): SessionItem[] => {
+      const e = data.exercises[p.exId]
+      return e ? [{ ...structuredClone(p), id: uid(), ex: configOf(e), sets: [] }] : []
+    }),
+  })).filter((b) => b.items.length)
+  const count = alive(data.sessions).filter((s) => s.clientId === clientId).length
+  return {
+    id: uid(), updatedAt: 0, clientId, planId: plan?.id ?? '', name: plan?.name ?? `Trening ${count + 1}`, title: plan?.title ?? '',
+    startedAt: now, endedAt: 0, blocks, cur: blocks[0]?.items[0]?.id ?? null, rest: null, watch: null,
+  }
+}
+export function addExercise(s: Session, e: Exercise, superset: boolean): Session {
+  const item: SessionItem = { id: uid(), exId: e.id, ex: configOf(e), amount: null, load: null, note: '', sets: [] }
+  const at = superset ? locate(s, s.cur) : null
+  const blocks = at
+    ? s.blocks.map((b, i) => (i === at.i ? { ...b, items: [...b.items, item] } : b))
+    : [...s.blocks, { section: 'main', sets: { min: 3, max: 3 }, rest: 120, items: [item] }]
+  return { ...s, blocks, cur: at ? s.cur : item.id }
+}
+export const finish = (s: Session, now: number): Session => ({
+  ...s, endedAt: now, cur: null, rest: null, watch: null,
+  blocks: s.blocks.map((b) => ({ ...b, items: b.items.filter((t) => t.sets.length) })).filter((b) => b.items.length),
+})
+export const setCount = (s: Session) => s.blocks.reduce((a, b) => a + b.items.reduce((q, t) => q + t.sets.length, 0), 0)
+
+/** Litery bloków liczone osobno w każdej części treningu, jak w notatkach. */
+export function letters(s: { blocks: { section: string }[] }): string[] {
+  const n: Record<string, number> = {}
+  return s.blocks.map((b) => String.fromCharCode(65 + (n[b.section] = (n[b.section] ?? -1) + 1) % 26))
+}
+export function findExercises(data: Data, q: string, cat = ''): Exercise[] {
+  const words = norm(q).split(/\s+/).filter(Boolean)
+  return alive(data.exercises)
+    .filter((e) => (!cat || e.cat === cat) && words.every((w) => norm([e.name, ...e.aliases].join(' ')).includes(w)))
+    .sort((a, b) => a.name.localeCompare(b.name, 'pl'))
+}

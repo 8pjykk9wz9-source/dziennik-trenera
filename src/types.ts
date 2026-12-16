@@ -1,0 +1,32 @@
+export type Measure = 'reps' | 'time' | 'repsTime' | 'distance'
+export type WeightKind = 'none' | 'total' | 'perHand' | 'added'
+export interface Range { min: number; max: number }
+export interface Doc { id: string; updatedAt: number; deleted?: boolean }
+
+/** Ustawienia ćwiczenia, które trafiają też jako kopia do treningu. Dzięki temu zmiany w bazie nie ruszają historii. */
+export interface ExConfig {
+  name: string; cat: string; measure: Measure; weight: WeightKind
+  unit: 'kg' | 'lbs'; step: number; perSide: boolean; rir: boolean
+}
+export interface Exercise extends Doc, ExConfig { aliases: string[] }
+export interface Client extends Doc { name: string; hue: number; note: string }
+
+export interface PlanItem { exId: string; amount: Range | null; secs?: number; load: Range | null; goal?: number; note: string }
+export interface Block<T> { section: string; sets: Range; rest: number; items: T[] }
+export interface Plan extends Doc { name: string; title: string; order: number; blocks: Block<PlanItem>[] }
+
+export interface SetRec { id: string; amount: number; secs?: number; weight: number | null; rir?: number; at: number; by: string }
+export interface SessionItem extends PlanItem { id: string; ex: ExConfig; sets: SetRec[] }
+export interface Session extends Doc {
+  clientId: string; planId: string; name: string; title: string
+  startedAt: number; endedAt: number; blocks: Block<SessionItem>[]
+  cur: string | null
+  rest: { end: number; len: number } | null
+  watch: { item: string; at: number } | null
+}
+export interface Data {
+  clients: Record<string, Client>; exercises: Record<string, Exercise>
+  plans: Record<string, Plan>; sessions: Record<string, Session>
+}
+export type Col = keyof Data
+export const COLS: Col[] = ['clients', 'exercises', 'plans', 'sessions']

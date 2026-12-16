@@ -1,51 +1,187 @@
 import { render } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useReducer, useRef, useState } from 'preact/hooks'
 import { registerSW } from 'virtual:pwa-register'
+import { hue } from './cats'
+import { ExerciseList, openForm } from './exercises'
+import { alive, fmtSets, letters, setCount, side, startSession, uid } from './logic'
+import { Store } from './store'
+import type { Plan } from './types'
+import { Danger, H, mmss, Sheet, ui, useNow } from './ui'
+import { liveSessions, SetSheet, Work } from './work'
 import './style.css'
 
-type View = 'clients' | 'exercises'
-
 // Nowa wersja czeka, aż trener sam ją włączy: aplikacja nie przeładuje się w trakcie treningu.
-const sw = { ready: false, update: false, changed: () => {} }
-const applyUpdate = registerSW({
-  onOfflineReady: () => { sw.ready = true; sw.changed() },
-  onNeedRefresh: () => { sw.update = true; sw.changed() },
-})
+const sw = { update: false }
+const applyUpdate = registerSW({ onNeedRefresh: () => { sw.update = true; ui.notify() } })
 
-function App() {
-  const [view, setView] = useState<View>('clients')
-  const [online, setOnline] = useState(navigator.onLine)
-  const [, refresh] = useState(0)
+const date = (t: number) => new Date(t).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' })
+const done = (clientId: string) => alive(ui.store.data.sessions).filter((s) => s.clientId === clientId && s.endedAt).sort((a, b) => b.startedAt - a.startedAt)
+const Avatar = ({ name, h }: { name: string; h: number }) => <span class="av c" style={H(h)}>{name.trim()[0] ?? '?'}</span>
+const Tabs = ({ at }: { at: 'home' | 'lib' }) => (
+  <nav>
+    <button aria-pressed={at === 'home'} onClick={() => ui.go({ v: 'home' })}>Podopieczni</button>
+    <button aria-pressed={at === 'lib'} onClick={() => ui.go({ v: 'lib' })}>Ćwiczenia</button>
+  </nav>
+)
 
-  useEffect(() => {
-    const net = () => setOnline(navigator.onLine)
-    sw.changed = () => refresh((n) => n + 1)
-    navigator.serviceWorker?.getRegistration().then((r) => { if (r?.active) { sw.ready = true; sw.changed() } })
-    addEventListener('online', net)
-    addEventListener('offline', net)
-    return () => { removeEventListener('online', net); removeEventListener('offline', net) }
-  }, [])
-
+function LiveRow({ id }: { id: string }) {
+  const s = ui.store.data.sessions[id]!, c = ui.store.data.clients[s.clientId], now = useNow(1000)
+  return (
+    <button class="row c big" style={H(c?.hue ?? 0)} onClick={() => ui.go({ v: 'work', id })}>
+      <span class="num time">{mmss((now - s.startedAt) / 1000)}</span><span><b>{c?.name ?? '?'}</b><small>{s.name} {s.title}</small></span><span class="go">›</span>
+    </button>
+  )
+}
+function Home() {
+  const clients = alive(ui.store.data.clients).sort((a, b) => a.name.localeCompare(b.name, 'pl')), live = liveSessions()
   return (
     <>
-      <header><h1>{view === 'clients' ? 'Podopieczni' : 'Ćwiczenia'}</h1></header>
+      <header><h1>Podopieczni</h1><button class="ic" aria-label="Kopia danych" onClick={() => ui.open(() => <BackupSheet />)}>⋯</button></header>
       <main>
-        {sw.update && <button class="update" onClick={() => applyUpdate(true)}>Jest nowa wersja. Włącz</button>}
-        <section class="empty">
-          <h2>{view === 'clients' ? 'Nie ma jeszcze podopiecznych' : 'Nie ma jeszcze ćwiczeń'}</h2>
-          <p>To pusty szkielet aplikacji. Zapis treningu dojdzie w następnym etapie.</p>
-        </section>
-        <p class="status" role="status">
-          {online ? 'Jest internet' : 'Brak internetu'} · {sw.ready ? 'działa też bez internetu' : 'przygotowuję działanie bez internetu'}
-          <br />Wersja {__APP_VERSION__}
-        </p>
+        {sw.update && !live.length && <button class="btn" onClick={() => applyUpdate(true)}>Jest nowa wersja. Włącz</button>}
+        {!!live.length && <><h2>Trwa teraz</h2><div class="stk">{live.map((s) => <LiveRow key={s.id} id={s.id} />)}</div><h2>Wszyscy</h2></>}
+        {!clients.length && <section class="empty"><h2>Nie ma jeszcze podopiecznych</h2><p>Dodaj pierwszą osobę albo wczytaj plik z danymi.</p>
+          <button class="btn s" onClick={() => ui.open(() => <BackupSheet />)}>Wczytaj dane z pliku</button></section>}
+        <div class="stk">
+          {clients.map((c) => { const d = done(c.id); return (
+            <button class="row" key={c.id} onClick={() => ui.go({ v: 'client', id: c.id })}>
+              <Avatar name={c.name} h={c.hue} /><span><b>{c.name}</b><small>{d[0] ? `Ostatnio ${d[0].name} · ${date(d[0].startedAt)}` : 'Jeszcze bez treningu'}</small></span><span class="go">›</span>
+            </button>) })}
+          <button class="btn s" onClick={() => ui.open(() => <ClientSheet />)}>+ Dodaj podopiecznego</button>
+        </div>
+        <p class="status">Dane są tylko na tym telefonie<br />Wersja {__APP_VERSION__}</p>
       </main>
-      <nav>
-        <button aria-pressed={view === 'clients'} onClick={() => setView('clients')}>Podopieczni</button>
-        <button aria-pressed={view === 'exercises'} onClick={() => setView('exercises')}>Ćwiczenia</button>
-      </nav>
+      <Tabs at="home" />
+    </>
+  )
+}
+function ClientSheet() {
+  const [name, set] = useState('')
+  return (
+    <Sheet title="Nowy podopieczny">
+      <form class="stk" onSubmit={(e) => {
+        e.preventDefault(); if (!name.trim()) return
+        const id = uid(); ui.store.put('clients', { id, updatedAt: 0, name: name.trim(), hue: (18 + Object.keys(ui.store.data.clients).length * 67) % 360, note: '' }); ui.go({ v: 'client', id })
+      }}>
+        <label><span class="lab">Imię</span><input autoFocus autocomplete="off" value={name} onInput={(e) => set(e.currentTarget.value)} /></label>
+        <button class="btn" disabled={!name.trim()}>Dodaj</button>
+      </form>
+    </Sheet>
+  )
+}
+function BackupSheet() {
+  const input = useRef<HTMLInputElement>(null), [msg, set] = useState('')
+  const out = async () => {
+    const f = new File([JSON.stringify(ui.store.backup())], `dziennik-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' })
+    if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }) } catch (e) { if ((e as Error).name !== 'AbortError') set('Nie udało się zapisać pliku.') } return }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+  }
+  const load = async (f?: File) => {
+    if (!f) return
+    let json: unknown
+    try { json = JSON.parse(await f.text()) } catch { return set('To nie jest plik z tej aplikacji.') }
+    try { const n = ui.store.restore(json); set(n ? `Wczytano pozycje: ${n}.` : 'Wszystko z tego pliku już tu jest.') } catch (e) { set((e as Error).message) }
+  }
+  return (
+    <Sheet title="Kopia danych">
+      <p class="mut">Dane są na razie tylko na tym telefonie. Zapisz kopię po treningu.</p>
+      <button class="btn" onClick={out}>Zapisz kopię do pliku</button>
+      <button class="btn s" onClick={() => input.current?.click()}>Wczytaj z pliku</button>
+      <input ref={input} type="file" accept=".json,application/json" hidden onChange={(e) => { void load(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
+      {msg && <p role="status"><b>{msg}</b></p>}
+    </Sheet>
+  )
+}
+
+function ClientView({ id }: { id: string }) {
+  const c = ui.store.data.clients[id]!, plans = alive(ui.store.data.plans).sort((a, b) => a.order - b.order), hist = done(id)
+  const live = liveSessions().find((s) => s.clientId === id)
+  const start = (p: Plan | null) => { const s = startSession(ui.store.data, id, p, Date.now()); ui.store.put('sessions', s); ui.go({ v: 'work', id: s.id }) }
+  return (
+    <>
+      <header><button class="ic" onClick={() => ui.go({ v: 'home' })} aria-label="Wróć">‹</button><h1 class="mid">{c.name}</h1></header>
+      <main>
+        {live ? <button class="btn" onClick={() => ui.go({ v: 'work', id: live.id })}>Wróć do trwającego treningu</button> : <>
+          <h2>Zacznij trening</h2>
+          <div class="stk">
+            {plans.map((p) => { const n = hist.filter((s) => s.planId === p.id).length; return (
+              <button class="row" key={p.id} onClick={() => start(p)}>
+                <span class="lt grey">{p.name}</span><span><b>{p.title || p.name}</b><small>Ćwiczenia: {p.blocks.reduce((a, b) => a + b.items.length, 0)}{n ? ` · zrobiony ×${n}` : ''}</small></span><b class="go sm">Start</b>
+              </button>) })}
+            <button class="btn s" onClick={() => start(null)}>Pusty trening</button>
+          </div></>}
+        <h2>Historia</h2>
+        {hist.length ? <div class="stk">{hist.map((s) => (
+          <button class="row" key={s.id} onClick={() => ui.go({ v: 'sess', id: s.id })}><span class="lt grey">{s.name.slice(0, 4)}</span><span><b>{s.title || s.name}</b><small>{date(s.startedAt)} · serie: {setCount(s)}</small></span><span class="go">›</span></button>
+        ))}</div> : <p class="mut">Pojawi się po pierwszym zakończonym treningu.</p>}
+      </main>
+    </>
+  )
+}
+function SessionView({ id }: { id: string }) {
+  const s = ui.store.data.sessions[id]!, c = ui.store.data.clients[s.clientId], lt = letters(s)
+  const back = () => ui.go({ v: 'client', id: s.clientId })
+  return (
+    <>
+      <header><button class="ic" onClick={back} aria-label="Wróć">‹</button><h1 class="mid">{s.name} · {c?.name}</h1></header>
+      <main>
+        <p class="mut">{date(s.startedAt)} · {Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000))} min · serie: {setCount(s)}</p>
+        {s.blocks.map((b, i) => (
+          <section class="stk" key={b.items[0]?.id ?? i}>
+            {b.section !== s.blocks[i - 1]?.section && <h2>{b.section}</h2>}
+            {b.items.map((t, j) => (
+              <div class="card" key={t.id}>
+                <span class="lt c" style={H(hue(t.ex.cat))}>{lt[i]}{j + 1}</span>
+                <span><b>{t.ex.name}</b><small>{fmtSets(t.sets, t.ex)}{side(t.ex)}</small>
+                  <span class="sets num">{t.sets.map((x, n) => <button key={x.id} aria-label={`Popraw serię ${n + 1}: ${t.ex.name}`} onClick={() => ui.open(() => <SetSheet id={id} item={t.id} set={x.id} n={n + 1} />)}>{fmtSets([x], t.ex)}{x.rir !== undefined && ` · RIR ${x.rir}`}</button>)}</span>
+                </span>
+              </div>
+            ))}
+          </section>
+        ))}
+        <Danger label="Usuń z historii" onConfirm={() => { ui.store.remove('sessions', id); back() }} />
+      </main>
+    </>
+  )
+}
+function Library() {
+  return (
+    <>
+      <header><h1>Ćwiczenia</h1></header>
+      <main><ExerciseList onPick={(e) => openForm(e, false, () => ui.close())} onNew={(e) => openForm(e, true, () => ui.close())} /></main>
+      <Tabs at="lib" />
     </>
   )
 }
 
-render(<App />, document.getElementById('app')!)
+function Screen() {
+  const v = ui.view, d = ui.store.data
+  if (v.v === 'lib') return <Library />
+  if (v.v === 'client' && d.clients[v.id] && !d.clients[v.id]!.deleted) return <ClientView key={v.id} id={v.id} />
+  if ((v.v === 'work' || v.v === 'sess') && d.sessions[v.id] && !d.sessions[v.id]!.deleted) return d.sessions[v.id]!.endedAt ? <SessionView key={v.id} id={v.id} /> : <Work key={v.id} id={v.id} />
+  return <Home />
+}
+function App() {
+  const [, tick] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    const a = ui.subscribe(() => tick(undefined as never)), b = ui.store.subscribe(() => tick(undefined as never))
+    const wake = () => { if (document.visibilityState === 'visible') { void ui.store.recover(); ui.notify() } }
+    document.addEventListener('visibilitychange', wake)
+    return () => { a(); b(); document.removeEventListener('visibilitychange', wake) }
+  }, [])
+  return (
+    <>
+      {ui.store.failed && <p class="alarm" role="alert">Ostatnia zmiana nie jest jeszcze zapisana. Nie zamykaj aplikacji, próbuję ponownie.</p>}
+      <Screen />
+      {ui.toast && <div class="toast" role="status"><span>{ui.toast.text}</span>{ui.toast.undo && <button onClick={() => { const f = ui.toast?.undo; ui.toast = null; f?.(); ui.notify() }}>Cofnij</button>}</div>}
+      {ui.sheet?.()}
+    </>
+  )
+}
+
+const root = document.getElementById('app')!
+Store.open().then((s) => {
+  ui.store = s
+  void navigator.storage?.persist?.()
+  render(<App />, root)
+}, () => render(<main><section class="empty"><h2>Ten telefon nie pozwala zapisać danych</h2><p>Nie zaczynaj treningu. Zamknij aplikację i otwórz ją ponownie z ikony, nie w karcie prywatnej.</p></section></main>, root))
