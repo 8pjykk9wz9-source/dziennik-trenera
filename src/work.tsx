@@ -145,17 +145,17 @@ function Pick({ title, unit, value, step, zero, used, onPick }: { title: string;
   const [text, setText] = useState('')
   const base = value ?? 0, lo = base > step * 12 ? base - step * 12 : zero ? 0 : step
   const grid = Array.from({ length: 30 }, (_, i) => Math.round((lo + i * step) * 100) / 100)
-  const exact = parseFloat(text.replace(',', '.'))
-  const ok = exact >= 0 && (zero || exact > 0) && exact < 10000
+  const field = useRef<HTMLInputElement>(null)
+  const read = (v: string) => { const n = Number(v.trim().replace(',', '.')); return v.trim() && n >= (zero ? 0 : 0.01) && n < 10000 ? n : null }
   const cell = (n: number) => <button key={n} aria-pressed={n === value} onClick={() => onPick(n)}>{nf(n)}</button>
   const uniq = [...new Set(used)].sort((a, b) => a - b)
   return (
     <Sheet title={`${title}, ${unit}`}>
       {!!uniq.length && <div><span class="lab">Używane ostatnio</span><div class="grid num">{uniq.map(cell)}</div></div>}
       <div class="grid num">{grid.map(cell)}</div>
-      <form class="two" onSubmit={(e) => { e.preventDefault(); if (ok) onPick(exact) }}>
-        <input inputMode="decimal" placeholder="Inna wartość" aria-label="Inna wartość" value={text} onInput={(e) => setText(e.currentTarget.value)} />
-        <button class="btn fit" disabled={!ok}>OK</button>
+      <form class="two" onSubmit={(e) => { e.preventDefault(); const n = read(field.current!.value); if (n !== null) onPick(n) }}>
+        <input ref={field} inputMode="decimal" placeholder="Inna wartość" aria-label="Inna wartość" value={text} onInput={(e) => setText(e.currentTarget.value)} />
+        <button class="btn fit" disabled={read(text) === null}>OK</button>
       </form>
     </Sheet>
   )
