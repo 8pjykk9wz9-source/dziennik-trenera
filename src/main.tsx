@@ -1,7 +1,7 @@
 import { render } from 'preact'
 import { useEffect, useReducer, useRef, useState } from 'preact/hooks'
 import { registerSW } from 'virtual:pwa-register'
-import { Account, cloudText, CloudStatus, resumeLogin, startSync } from './account'
+import { Account, cloudText, CloudStatus, startSync } from './account'
 import { hue } from './cats'
 import { ExerciseList, openForm } from './exercises'
 import { alive, fmtSets, letters, setCount, side, startSession, uid } from './logic'
@@ -185,6 +185,6 @@ const root = document.getElementById('app')!
 Store.open().then((s) => {
   ui.store = s
   void navigator.storage?.persist?.()
-  startSync(); resumeLogin()
+  startSync()
   render(<App />, root)
 }, () => render(<main><section class="empty"><h2>Ten telefon nie pozwala zapisać danych</h2><p>Nie zaczynaj treningu. Zamknij aplikację i otwórz ją ponownie z ikony, nie w karcie prywatnej.</p></section></main>, root))

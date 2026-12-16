@@ -54,48 +54,34 @@ export function Account() {
   )
 }
 
-/* Trener wychodzi z aplikacji po kod, a iPhone może ją wtedy zamknąć. Dlatego pamiętamy, że kod został wysłany. */
-const WAIT = 'konto-kod'
-const waiting = (): string => { try { const w = JSON.parse(localStorage.getItem(WAIT) ?? 'null'); return w && Date.now() - w.at < 15 * 60000 ? w.email : '' } catch { return '' } }
-export const openLogin = () => ui.open(() => <LoginSheet />)
-export const resumeLogin = () => { if (cloud && waiting() && needLogin()) openLogin() }
-
+const openLogin = () => ui.open(() => <LoginSheet />)
 function LoginSheet() {
-  const [email, setEmail] = useState(waiting), [sent, setSent] = useState(!!email), [busy, setBusy] = useState(false), [err, setErr] = useState('')
-  const field = useRef<HTMLInputElement>(null)
-  const attempt = async (f: () => Promise<void>) => {
+  const [busy, setBusy] = useState(false), [err, setErr] = useState(''), [show, setShow] = useState(false)
+  const email = useRef<HTMLInputElement>(null), pass = useRef<HTMLInputElement>(null)
+  const login = async () => {
+    const to = email.current!.value.trim().toLowerCase(), word = pass.current!.value
+    if (!to || !word) return setErr('Wpisz adres i hasło.')
     setBusy(true); setErr('')
-    try { await f() } catch (e) { setErr(e instanceof CloudError ? e.message : 'Coś poszło nie tak. Spróbuj ponownie.') }
+    try {
+      const s = await cloud!.signIn(to, word)
+      if (ui.store.owner && ui.store.owner !== s.user) setErr('Na tym telefonie są dane innego konta. Zaloguj się na tamto konto i najpierw się wyloguj.')
+      else {
+        cloud!.accept(s)
+        if (!ui.store.owner) ui.store.setOwner(s.user)
+        ui.close(); ui.say('Zalogowano'); void sync!.run()
+      }
+    } catch (e) { setErr(e instanceof CloudError ? e.message : 'Coś poszło nie tak. Spróbuj ponownie.') }
     setBusy(false)
   }
-  const send = () => attempt(async () => {
-    const to = (sent ? email : field.current!.value).trim().toLowerCase()
-    if (!/^\S+@\S+\.\S+$/.test(to)) return setErr('Wpisz adres e-mail.')
-    await cloud!.sendCode(to)
-    localStorage.setItem(WAIT, JSON.stringify({ email: to, at: Date.now() })); setEmail(to); setSent(true)
-  })
-  const check = () => attempt(async () => {
-    const code = field.current!.value.replace(/\s/g, '')
-    if (!/^\d{6,10}$/.test(code)) return setErr('Wpisz cyfry z e-maila.')
-    const s = await cloud!.verify(email, code)
-    if (ui.store.owner && ui.store.owner !== s.user) return setErr('Na tym telefonie są dane innego konta. Zaloguj się na tamto konto i najpierw się wyloguj.')
-    cloud!.accept(s); localStorage.removeItem(WAIT)
-    if (!ui.store.owner) ui.store.setOwner(s.user)
-    ui.close(); ui.say('Zalogowano'); void sync!.run()
-  })
   return (
-    <Sheet title={sent ? 'Wpisz kod' : 'Logowanie'}>
-      <form class="stk" onSubmit={(e) => { e.preventDefault(); if (!busy) void (sent ? check() : send()) }}>
-        {sent
-          ? <label key="kod"><span class="lab">Kod wysłany na {email}</span><input ref={field} inputMode="numeric" autocomplete="one-time-code" /></label>
-          : <label key="email"><span class="lab">E-mail</span><input ref={field} type="email" autocomplete="email" autocapitalize="off" /></label>}
+    <Sheet title="Logowanie">
+      <form class="stk" onSubmit={(e) => { e.preventDefault(); if (!busy) void login() }}>
+        <label><span class="lab">E-mail</span><input ref={email} type="email" autocomplete="username" autocapitalize="off" /></label>
+        <label><span class="lab">Hasło</span><input ref={pass} type={(show ? 'text' : 'password') as 'password'} autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck={false} /></label>
+        <div><button type="button" class="chip" aria-pressed={show} onClick={() => setShow(!show)}>Pokaż hasło</button></div>
         {err && <p class="err" role="alert">{err}</p>}
-        <button class="btn" disabled={busy}>{busy ? 'Chwila…' : sent ? 'Zaloguj' : 'Wyślij kod'}</button>
+        <button class="btn" disabled={busy}>{busy ? 'Chwila…' : 'Zaloguj'}</button>
       </form>
-      {sent && <div class="two">
-        <button class="btn s" disabled={busy} onClick={send}>Wyślij nowy kod</button>
-        <button class="btn s" disabled={busy} onClick={() => { localStorage.removeItem(WAIT); setSent(false); setErr('') }}>Inny adres</button>
-      </div>}
     </Sheet>
   )
 }

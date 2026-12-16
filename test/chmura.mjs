@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { PGlite } from '@electric-sql/pglite'
 
-export const CODE = '123456'
+export const PASS = 'haslo-testowe'
 export async function cloud(port = 0, emails = ['trener@example.test', 'inny@example.test']) {
   const db = await PGlite.create()
   await db.exec(`create role anon; create role authenticated; create schema auth; grant usage on schema auth, public to anon, authenticated;
@@ -24,8 +24,7 @@ export async function cloud(port = 0, emails = ['trener@example.test', 'inny@exa
     return { access_token: a, refresh_token: r, expires_in: 3600, user: { id: users[email], email } }
   }
   const handle = async (path, body, auth) => {
-    if (path.startsWith('/auth/v1/otp')) return users[body.email] ? [200, {}] : [422, { msg: 'Signups not allowed for otp' }]
-    if (path.startsWith('/auth/v1/verify')) return body.token === CODE && users[body.email] ? [200, login(body.email)] : [403, { msg: 'Token has expired or is invalid' }]
+    if (path.endsWith('grant_type=password')) return body.password === PASS && users[body.email] ? [200, login(body.email)] : [400, { msg: 'Invalid login credentials' }]
     if (path.startsWith('/auth/v1/token')) { const e = refresh.get(body.refresh_token); refresh.delete(body.refresh_token); return e ? [200, login(e)] : [400, { msg: 'Invalid Refresh Token' }] }
     if (path.startsWith('/auth/v1/logout')) { access.delete(auth); return [204, null] }
     const sub = access.get(auth)

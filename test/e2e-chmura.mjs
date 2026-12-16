@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { devices, webkit } from 'playwright'
-import { cloud, CODE } from './chmura.mjs'
+import { cloud, PASS } from './chmura.mjs'
 const [file, shots] = process.argv.slice(2), out = mkdtempSync(join(tmpdir(), 'dziennik-www-'))
 const c = await cloud(4198), mail = 'trener@example.test'
 execSync(`npx vite build --outDir "${out}" --emptyOutDir`, { env: { ...process.env, VITE_CLOUD_URL: c.url, VITE_CLOUD_KEY: 'klucz' }, stdio: 'ignore' })
@@ -22,10 +22,11 @@ try {
   const dir = newDir(); let a = await open(dir)
   await a.btn('Wczytaj dane z pliku').click(); await a.page.locator('input[type=file]').setInputFiles(file); await a.page.getByText(/Wczytano pozycje/).waitFor(); await a.btn('Zamknij').click()
   await a.page.getByText('Dane są tylko na tym telefonie').waitFor(); await a.shot('c1-przed')
-  // zły adres, zły kod, zamknięcie aplikacji w trakcie szukania kodu
-  await a.btn('Zaloguj się i włącz kopię w chmurze').click(); await a.page.getByLabel('E-mail').fill('obcy@example.test'); await a.btn('Wyślij kod').click(); await a.page.getByText(/Nie mogę wysłać kodu/).waitFor()
-  await a.page.getByLabel('E-mail').fill(' Trener@example.test '); await a.btn('Wyślij kod').click(); await a.page.getByLabel(/Kod wysłany na trener@/).fill('999999'); await a.btn('Zaloguj').click(); await a.page.getByText('Kod jest błędny albo wygasł.').waitFor(); await a.shot('c2-kod')
-  await a.ctx.close(); a = await open(dir); await a.page.getByLabel(/Kod wysłany na trener@/).fill(CODE); await a.btn('Zaloguj').click()
+  // złe hasło, brak internetu, poprawne hasło
+  const login = async (p, mail, pass) => { await p.page.getByLabel('E-mail').fill(mail); await p.page.getByLabel('Hasło', { exact: true }).fill(pass); await p.btn('Zaloguj').click() }
+  await a.btn('Zaloguj się i włącz kopię w chmurze').click(); await login(a, mail, 'zle'); await a.page.getByText('Błędny adres lub hasło.').waitFor(); await a.shot('c2-haslo')
+  c.state.down = true; await login(a, mail, PASS); await a.page.getByText('Brak połączenia z internetem.').waitFor(); c.state.down = false
+  await login(a, ' Trener@example.test ', PASS)
   await a.page.getByText('Wszystko zapisane w chmurze').waitFor(); assert.equal((await c.docs(mail)).length, 126); await a.shot('c3-chmura')
   // trening bez internetu, zamknięcie aplikacji, powrót internetu
   c.state.down = true
@@ -36,7 +37,7 @@ try {
   await a.ctx.close(); assert.equal(await sets(), 0); c.state.down = false
   a = await open(dir); await a.btn('Wróć').or(a.btn('Dane i konto')).first().waitFor(); await a.page.waitForTimeout(1500); assert.equal(await sets(), 3)
   // drugie urządzenie widzi trwający trening i dopisuje serię
-  const b = await open(newDir(), 'dark'); await b.btn('Zaloguj się i włącz kopię w chmurze').click(); await b.page.getByLabel('E-mail').fill(mail); await b.btn('Wyślij kod').click(); await b.page.getByLabel(/Kod wysłany/).fill(CODE); await b.btn('Zaloguj').click()
+  const b = await open(newDir(), 'dark'); await b.btn('Zaloguj się i włącz kopię w chmurze').click(); await login(b, mail, PASS)
   await b.page.getByText('Trwa teraz').waitFor(); await b.shot('c6-drugie'); await b.page.locator('.row.big').click(); await b.page.getByRole('button', { name: /^Zapisz serię \d/ }).click()
   await b.page.waitForTimeout(2500); assert.equal(await sets(), 4)
   // wylogowanie czyści telefon, a dane zostają w chmurze

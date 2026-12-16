@@ -5,7 +5,7 @@ import { addExercise, finish, logSet, removeSet, startSession } from '../src/log
 import { Store } from '../src/store'
 import { mergeSessions, Sync } from '../src/sync'
 import type { Session } from '../src/types'
-import { CODE, cloud } from './chmura.mjs'
+import { PASS, cloud } from './chmura.mjs'
 import { data, ex } from './fixtures'
 
 let c: any, n = 0
@@ -14,7 +14,7 @@ afterAll(() => c.close())
 const memory = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) } }
 async function phone(email: string, name = `tel-${++n}`) {
   const store = await Store.open(name), api = new Cloud(c.url, 'klucz', memory()), sync = new Sync(store, api)
-  await api.sendCode(email); const s = await api.verify(email, CODE); api.accept(s); if (!store.owner) store.setOwner(s.user)
+  const s = await api.signIn(email, PASS); api.accept(s); if (!store.owner) store.setOwner(s.user)
   return { store, api, sync, name }
 }
 const fresh = async () => { const email = `t${++n}@example.test`; c.users[email] = crypto.randomUUID(); await c.db.query('insert into auth.users values ($1,$2)', [c.users[email], email]); return email }
@@ -64,11 +64,11 @@ it('wygasła sesja odnawia się sama, a unieważniona prosi o logowanie i nie ka
   c.expire(); add(a.store, id, 70); await a.sync.run(); expect(a.sync.status).toBe('ok')
   c.revoke(); add(a.store, id, 71); await a.sync.run(); expect(a.sync.status).toBe('login')
   expect(weights(a.store.data.sessions[id])).toEqual([70, 71]); expect(a.store.pending().length).toBe(1)
-  a.api.accept(await a.api.verify(e, CODE)); await a.sync.run(); expect(a.store.pending()).toEqual([])
+  a.api.accept(await a.api.signIn(e, PASS)); await a.sync.run(); expect(a.store.pending()).toEqual([])
 })
 it('nie miesza danych dwóch kont i czyści telefon dopiero po wylogowaniu', async () => {
   const a = await phone(await fresh()), other = await fresh(); fill(a.store); await a.sync.run()
-  a.api.accept(await a.api.verify(other, CODE)); a.store.put('clients', { id: 'q', updatedAt: 0, name: 'Q', hue: 0, note: '' })
+  a.api.accept(await a.api.signIn(other, PASS)); a.store.put('clients', { id: 'q', updatedAt: 0, name: 'Q', hue: 0, note: '' })
   await a.sync.run(); expect(a.sync.status).toBe('login'); expect(await c.docs(other)).toEqual([])
   await a.store.wipe(); a.store.close(); const b = await Store.open(a.name)
   expect(b.data).toEqual({ clients: {}, exercises: {}, plans: {}, sessions: {} }); expect([b.owner, b.cursor]).toEqual([null, 0])

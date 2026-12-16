@@ -7,7 +7,7 @@ export interface Session { access: string; refresh: string; exp: number; user: s
 export class CloudError extends Error { constructor(public kind: 'offline' | 'login' | 'other', msg: string, public status = 0) { super(msg) } }
 type KV = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
-/** Logowanie kodem z e-maila i dwa wywołania bazy: pobierz i wyślij. */
+/** Logowanie hasłem i dwa wywołania bazy: pobierz i wyślij. */
 export class Cloud {
   constructor(private url: string, private key: string, private kv: KV = localStorage, private get: typeof fetch = (...a) => fetch(...a)) {}
   get session(): Session | null { try { return JSON.parse(this.kv.getItem('konto') ?? 'null') } catch { return null } }
@@ -28,19 +28,12 @@ export class Cloud {
   private from(j: any): Session {
     return { access: j.access_token, refresh: j.refresh_token, exp: Date.now() + j.expires_in * 1000, user: j.user.id, email: j.user.email }
   }
-  async sendCode(email: string) {
-    try { await this.call('/auth/v1/otp', { email, create_user: false }) } catch (e) {
+  /** Sprawdza hasło. Sesję zapisuje dopiero `accept`, gdy wiadomo, że dane na telefonie należą do tego konta. */
+  async signIn(email: string, password: string): Promise<Session> {
+    try { return this.from(await this.call('/auth/v1/token?grant_type=password', { email, password })) } catch (e) {
       const c = e as CloudError
       if (c.status === 429) throw new CloudError('offline', 'Za dużo prób. Odczekaj minutę i spróbuj ponownie.', 429)
-      if (c.kind === 'offline') throw c
-      throw new CloudError('other', 'Nie mogę wysłać kodu na ten adres. Sprawdź, czy to adres konta trenera.', c.status)
-    }
-  }
-  /** Sprawdza kod. Sesję zapisuje dopiero `accept`, gdy wiadomo, że dane na telefonie należą do tego konta. */
-  async verify(email: string, token: string): Promise<Session> {
-    try { return this.from(await this.call('/auth/v1/verify', { type: 'email', email, token })) } catch (e) {
-      if ((e as CloudError).kind === 'offline') throw e
-      throw new CloudError('other', 'Kod jest błędny albo wygasł.')
+      throw c.kind === 'offline' ? c : new CloudError('other', 'Błędny adres lub hasło.', c.status)
     }
   }
   accept(s: Session) { this.keep(s) }
