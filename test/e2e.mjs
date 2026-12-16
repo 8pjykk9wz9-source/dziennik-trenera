@@ -51,7 +51,8 @@ try {
   await page.waitForTimeout(520); await page.locator('.it .o', { hasText: 'SL chair iso' }).click(); await page.getByRole('button', { name: 'Włącz stoper' }).click(); await page.waitForTimeout(2100); await save().click()
   await page.getByText(/Zapisano: 4 kg na rękę × 2 s/).waitFor(); await page.waitForTimeout(520)
   // nowe ćwiczenie w trakcie
-  await page.getByRole('button', { name: '+ Ćwiczenie' }).click(); await page.getByLabel('Szukaj ćwiczenia').fill('Test ławki'); await shot(page, '7-dodaj')
+  await page.getByRole('button', { name: '+ Ćwiczenie' }).click(); assert.ok((await page.locator('.sheet .chips:not(.w)').boundingBox()).height >= 44, 'pasek partii jest zgnieciony')
+  await page.getByLabel('Szukaj ćwiczenia').fill('Test ławki'); await shot(page, '7-dodaj')
   await page.getByRole('button', { name: /\+ Nowe: Test ławki/ }).click(); await shot(page, '8-nowe'); await page.getByRole('button', { name: 'Zapisz', exact: true }).click()
   await page.locator('.now', { hasText: 'Test ławki' }).waitFor(); assert.match(await page.locator('.stp .v').first().innerText(), /—/)
   await page.getByRole('button', { name: 'Ciężar: więcej' }).click(); await page.waitForTimeout(700); await tapSave()
