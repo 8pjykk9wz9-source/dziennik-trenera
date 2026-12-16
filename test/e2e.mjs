@@ -48,7 +48,13 @@ try {
   await page.getByLabel('Inna wartość').fill('6,5'); await page.getByRole('button', { name: 'OK', exact: true }).click()
   await page.getByRole('button', { name: /6,5 kg na rękę/ }).last().waitFor(); await shot(page, '6-poprawa'); await page.getByRole('button', { name: 'Gotowe' }).click()
   // stoper
-  await page.waitForTimeout(520); await page.locator('.it .o', { hasText: 'SL chair iso' }).click(); await page.getByRole('button', { name: 'Włącz stoper' }).click(); await page.waitForTimeout(2100); await save().click()
+  await page.waitForTimeout(520); await page.locator('.it .o', { hasText: 'SL chair iso' }).click(); await page.getByRole('button', { name: 'Włącz stoper' }).click()
+  // pauza zatrzymuje czas także po zamknięciu aplikacji, „Od nowa” zeruje, a „Cofnij” przywraca
+  const clock = () => page.locator('.watch').innerText(), btn = (name) => page.getByRole('button', { name, exact: true })
+  await page.waitForTimeout(3200); await btn('Pauza').click(); const held = await clock(); assert.match(held, /^0:03/)
+  await ctx.close(); ({ ctx, page } = await launch()); await btn('Wznów').waitFor(); await page.waitForTimeout(1500); assert.equal(await clock(), held); await shot(page, '6b-pauza')
+  await btn('Od nowa').click(); assert.match(await clock(), /^0:00/); await btn('Cofnij').click(); assert.equal(await clock(), held)
+  await btn('Od nowa').click(); await page.waitForTimeout(1200); await btn('Pauza').click(); await page.waitForTimeout(1500); await btn('Wznów').click(); await page.waitForTimeout(900); await save().click()
   await page.getByText(/Zapisano: 4 kg na rękę × 2 s/).waitFor(); await page.waitForTimeout(520)
   // nowe ćwiczenie w trakcie
   await page.getByRole('button', { name: '+ Ćwiczenie' }).click(); assert.ok((await page.locator('.sheet .chips:not(.w)').boundingBox()).height >= 44, 'pasek partii jest zgnieciony')
@@ -73,6 +79,12 @@ try {
   await page.getByRole('button', { name: /serie:/ }).click(); assert.equal(await page.locator('main').innerText(), before)
   await page.getByRole('button', { name: 'Wróć' }).click(); await page.getByRole('button', { name: /#35.*Start/ }).click()
   await page.locator('.it .o', { hasText: 'Wyciskanie' }).click(); await page.getByText('Ostatnio 75 kg × 5, 5 pow.').waitFor(); await shot(page, '12-ostatnio')
+  // ćwiczenie na czas bez stopera
+  await page.getByRole('button', { name: 'Zakończ' }).click(); await page.getByRole('button', { name: 'Odrzuć trening' }).click(); await page.getByRole('button', { name: /Na pewno/ }).click()
+  await page.getByRole('button', { name: 'Ćwiczenia', exact: true }).click(); await page.getByLabel('Szukaj ćwiczenia').fill('side lying hip ir'); await page.getByRole('button', { name: /^Side lying hip IR/ }).first().click()
+  await page.getByRole('button', { name: 'Bez stopera' }).click(); await shot(page, '13-bez-stopera'); await page.getByRole('button', { name: 'Zapisz', exact: true }).click()
+  await page.getByRole('button', { name: 'Podopieczni', exact: true }).click(); await page.locator('.row:has(.av)').first().click(); await page.getByRole('button', { name: /#35.*Start/ }).click()
+  await page.locator('.now', { hasText: 'Side lying hip IR' }).waitFor(); assert.equal(await page.getByRole('button', { name: 'Włącz stoper' }).count(), 0)
   // nic nie wystaje poza ekran
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('main')].some((m) => m.scrollWidth > m.clientWidth)), false)
   assert.deepEqual(errors, []); await ctx.close(); console.log('OK: cały trening przeszedł')

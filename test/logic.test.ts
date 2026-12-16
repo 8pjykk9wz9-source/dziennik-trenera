@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addExercise, editSet, finish, findExercises, fmtSets, lastSets, locate, logSet, removeSet, startSession, suggest } from '../src/logic'
+import { addExercise, editSet, finish, findExercises, fmtSets, hasTimer, lastSets, locate, logSet, removeSet, startSession, suggest, toggleWatch, watchMs } from '../src/logic'
 import type { Session } from '../src/types'
 import { data, ex } from './fixtures'
 
@@ -107,4 +107,10 @@ describe('opis i wyszukiwanie', () => {
     const own = addExercise(s, ex('n'), false)
     expect(own.blocks).toHaveLength(3); expect(locate(own, own.cur)!.t.exId).toBe('n')
   })
+})
+it('stoper: pauza nie liczy się do czasu, a ustawienie ćwiczenia go wyłącza', () => {
+  let w = toggleWatch({ item: 'x', at: 1000 }, 11000)
+  expect(watchMs(w, 99000)).toBe(10000)
+  w = toggleWatch(w, 99000); expect(watchMs(w, 104000)).toBe(15000)
+  expect([hasTimer(ex('a', { measure: 'time' })), hasTimer(ex('a', { measure: 'time', timer: false })), hasTimer(ex('a'))]).toEqual([true, false, false])
 })

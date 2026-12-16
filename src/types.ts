@@ -7,6 +7,8 @@ export interface Doc { id: string; updatedAt: number; deleted?: boolean }
 export interface ExConfig {
   name: string; cat: string; measure: Measure; weight: WeightKind
   unit: 'kg' | 'lbs'; step: number; perSide: boolean; rir: boolean
+  /** Brak wartości znaczy „ze stoperem”. Dotyczy tylko ćwiczeń na czas. */
+  timer?: boolean
 }
 export interface Exercise extends Doc, ExConfig { aliases: string[] }
 export interface Client extends Doc { name: string; hue: number; note: string }
@@ -22,7 +24,8 @@ export interface Session extends Doc {
   startedAt: number; endedAt: number; blocks: Block<SessionItem>[]
   cur: string | null
   rest: { end: number; len: number } | null
-  watch: { item: string; at: number } | null
+  /** stop: chwila pauzy. Po wznowieniu start przesuwa się o długość pauzy. */
+  watch: { item: string; at: number; stop?: number } | null
 }
 export interface Data {
   clients: Record<string, Client>; exercises: Record<string, Exercise>

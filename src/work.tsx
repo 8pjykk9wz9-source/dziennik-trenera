@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { hue } from './cats'
 import { ExerciseList, openForm } from './exercises'
-import { addExercise, alive, editSet, finish, fmtGoal, fmtSets, fmtWeight, goalOf, lastSets, letters, locate, logSet, nf, range, removeSet, setCount, side, suggest, unitOf, type Draft } from './logic'
+import { addExercise, alive, editSet, finish, fmtGoal, fmtSets, fmtWeight, goalOf, hasTimer, lastSets, letters, locate, logSet, nf, range, removeSet, setCount, side, suggest, toggleWatch, unitOf, watchMs, type Draft } from './logic'
 import { beep, keepAwake, unlockSound } from './sound'
 import type { Exercise, Session, SessionItem, SetRec } from './types'
 import { Chips, Danger, H, Hold, mmss, Sheet, ui, useNow } from './ui'
@@ -26,7 +26,7 @@ function log(sid: string, itemId: string) {
   lastLog = now
   unlockSound()
   const d = draftOf(before, at.t)
-  if (before.watch?.item === itemId) d.amount = Math.max(1, Math.round((now - before.watch.at) / 1000))
+  if (before.watch?.item === itemId) d.amount = Math.max(1, Math.round(watchMs(before.watch, now) / 1000))
   save(logSet(before, itemId, d, now))
   const set = locate(session(sid), itemId)!.t.sets.at(-1)!
   ui.say(`Zapisano: ${fmtSets([set], at.t.ex)}`, () => save({ ...removeSet(session(sid), itemId, set.id), cur: before.cur, rest: before.rest }))
@@ -109,7 +109,7 @@ function Now({ s, t, goal, label }: ItemProps) {
       {e.weight !== 'none' && step('weight', d.weight === null ? '—' : `${e.weight === 'added' ? '+' : ''}${nf(d.weight)}`, e.weight === 'perHand' ? `${e.unit} / rękę` : e.unit, 'Ciężar')}
       {watching ? <StopWatch s={s} /> : step('amount', nf(d.amount), unitOf(e) + side(e), e.measure === 'time' ? 'Czas' : e.measure === 'distance' ? 'Dystans' : 'Powtórzenia')}
       {e.measure === 'repsTime' && step('secs', nf(d.secs), 's każde', 'Czas powtórzenia')}
-      {e.measure === 'time' && !watching && <button class="last mid" onClick={() => { unlockSound(); save({ ...s, watch: { item: t.id, at: Date.now() } }) }}>Włącz stoper</button>}
+      {hasTimer(e) && !watching && <button class="last mid" onClick={() => { unlockSound(); save({ ...s, watch: { item: t.id, at: Date.now() } }) }}>Włącz stoper</button>}
       {e.rir && <div class="rir"><span>RIR</span>{[0, 1, 2, 3, 4].map((r) => <button key={r} aria-pressed={d.rir === r} onClick={() => setDraft(t, { rir: d.rir === r ? undefined : r })}>{r}</button>)}</div>}
       <button class="save" onClick={() => log(s.id, t.id)}>Zapisz serię {t.sets.length + 1}{t.sets.length < goal ? ` z ${goal}` : ''}</button>
       {!!t.sets.length && <div class="sets num">{t.sets.map((x, n) => (
@@ -120,14 +120,24 @@ function Now({ s, t, goal, label }: ItemProps) {
 }
 const chip = (x: SetRec, t: SessionItem) => `${fmtSets([x], t.ex)}${x.rir !== undefined ? ` · RIR ${x.rir}` : ''}`
 function StopWatch({ s }: { s: Session }) {
-  const now = useNow(250)
-  return <button class="stp watch num" aria-label="Wyłącz stoper bez zapisu" onClick={() => save({ ...s, watch: null })}>{mmss(Math.max(0, now - s.watch!.at) / 1000)}<small>stuknij, żeby wyłączyć</small></button>
+  const now = useNow(250), w = s.watch!, set = (watch: Session['watch']) => save({ ...session(s.id), watch })
+  return (
+    <>
+      <div class="stp watch num" role="timer">{mmss(watchMs(w, now) / 1000)}{w.stop !== undefined && <small>pauza</small>}</div>
+      <div class="two">
+        <button class="last mid" onClick={() => set(toggleWatch(w, Date.now()))}>{w.stop === undefined ? 'Pauza' : 'Wznów'}</button>
+        <button class="last mid" onClick={() => { set({ item: w.item, at: Date.now() }); ui.say('Stoper ruszył od zera', () => set(w)) }}>Od nowa</button>
+        <button class="last mid" onClick={() => set(null)}>Wyłącz</button>
+      </div>
+    </>
+  )
 }
 
 function RestBar({ s }: { s: Session }) {
   const now = useNow(250), r = s.rest, left = r ? Math.min(r.len, (r.end - now) / 1000) : 0, over = !!r && left <= 0
   const beeped = useRef(r && r.end < now ? r.end : 0)
-  useEffect(() => { void keepAwake(!!r && !over); return () => { void keepAwake(false) } }, [r?.end, over])
+  const awake = (!!r && !over) || (!!s.watch && s.watch.stop === undefined)
+  useEffect(() => { void keepAwake(awake); return () => { void keepAwake(false) } }, [r?.end, awake])
   useEffect(() => { if (r && over && beeped.current !== r.end) { beeped.current = r.end; beep() } }, [over, r?.end])
   if (!r || left < -20) return null
   return (

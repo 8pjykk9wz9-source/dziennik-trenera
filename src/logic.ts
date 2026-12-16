@@ -7,7 +7,7 @@ export const alive = <T extends Doc>(r: Record<string, T>): T[] => Object.values
 export const range = (r: Range) => (r.min === r.max ? nf(r.min) : `${nf(r.min)}–${nf(r.max)}`)
 
 export const configOf = (e: ExConfig): ExConfig => ({
-  name: e.name, cat: e.cat, measure: e.measure, weight: e.weight, unit: e.unit, step: e.step, perSide: e.perSide, rir: e.rir,
+  name: e.name, cat: e.cat, measure: e.measure, weight: e.weight, unit: e.unit, step: e.step, perSide: e.perSide, rir: e.rir, timer: e.timer,
 })
 
 /* ---- opis wyników ---- */
@@ -34,6 +34,13 @@ export function fmtGoal(t: PlanItem, e: ExConfig): string {
   if (t.load && e.weight !== 'none') p.push(fmtWeight(range(t.load), e))
   return p.join(' · ') + side(e)
 }
+
+/* ---- stoper ---- */
+type Watch = NonNullable<Session['watch']>
+export const hasTimer = (e: ExConfig) => e.measure === 'time' && e.timer !== false
+export const watchMs = (w: Watch, now: number) => Math.max(0, (w.stop ?? now) - w.at)
+export const toggleWatch = (w: Watch, now: number): Watch =>
+  w.stop === undefined ? { ...w, stop: now } : { item: w.item, at: w.at + now - w.stop }
 
 /* ---- przebieg treningu ---- */
 export const goalOf = (b: Block<SessionItem>, t: SessionItem) => t.goal ?? b.sets.max

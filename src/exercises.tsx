@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks'
 import { CATS, catName, hue } from './cats'
-import { findExercises, norm, uid, unitOf } from './logic'
+import { findExercises, hasTimer, norm, uid, unitOf } from './logic'
 import type { ExConfig, Exercise, Measure, WeightKind } from './types'
 import { Chips, H, Sheet, ui } from './ui'
 
@@ -45,6 +45,8 @@ export function ExerciseForm({ start, isNew, onSave }: { start: Exercise; isNew:
           <div><span class="lab">Krok plusa i minusa</span><Chips options={[0.5, 1, 1.25, 2.5, 5].map((n) => [n, String(n).replace('.', ',')])} value={e.step} onPick={(step) => up({ step })} /></div>
         </>}
       </>}
+      {e.measure === 'time' && <div><span class="lab">Stoper</span>
+        <Chips options={[[1, 'Ze stoperem'], [0, 'Bez stopera']]} value={hasTimer(e) ? 1 : 0} onPick={(v) => up({ timer: v === 1 })} /></div>}
       <div class="chips w">
         <button class="chip" aria-pressed={e.perSide} onClick={() => up({ perSide: !e.perSide })}>Na stronę</button>
         {more && <button class="chip" aria-pressed={e.rir} onClick={() => up({ rir: !e.rir })}>RIR przy zapisie</button>}
