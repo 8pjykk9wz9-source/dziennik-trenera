@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import { CATS, catName, hue } from './cats'
+import { catList, catName, hue, moveCat, toCat } from './cats'
 import { findExercises, hasTimer, norm, uid, unitOf } from './logic'
 import type { ExConfig, Exercise, Measure, WeightKind } from './types'
 import { Chips, H, Sheet, ui } from './ui'
@@ -12,6 +12,7 @@ const PRESETS: [string, Measure, WeightKind][] = [
 export const blank = (name = '', cat = 'hpush'): Exercise => ({
   id: uid(), updatedAt: 0, name, aliases: [], cat, measure: 'reps', weight: 'total', unit: 'kg', step: 2.5, perSide: false, rir: false,
 })
+const all = () => Object.values(ui.store.data.exercises)
 export const describe = (e: ExConfig) =>
   [e.weight === 'none' ? '' : `${e.weight === 'added' ? '+' : ''}${e.unit}${e.weight === 'perHand' ? ' na rękę' : ''}`, e.measure === 'repsTime' ? 'pow. × s' : unitOf(e)]
     .filter(Boolean).join(' × ') + (e.perSide ? ', na stronę' : '')
@@ -21,13 +22,15 @@ export function ExerciseForm({ start, isNew, onSave }: { start: Exercise; isNew:
   const [aliases, setAliases] = useState(start.aliases.join(', '))
   const [more, setMore] = useState(!isNew)
   const [err, setErr] = useState('')
+  const [newCat, setNewCat] = useState<string | null>(null)
   const up = (p: Partial<Exercise>) => set({ ...e, ...p })
   const save = () => {
     const name = e.name.trim()
     if (!name) return setErr('Wpisz nazwę ćwiczenia.')
     const twin = Object.values(ui.store.data.exercises).find((x) => !x.deleted && x.id !== e.id && [x.name, ...x.aliases].some((n) => norm(n) === norm(name)))
     if (twin) return setErr(`Takie ćwiczenie już jest: ${twin.name}.`)
-    const doc = { ...e, name, aliases: aliases.split(',').map((a) => a.trim()).filter(Boolean) }
+    if (newCat !== null && !newCat.trim()) return setErr('Wpisz nazwę partii albo wybierz ją z listy.')
+    const doc = { ...e, name, cat: newCat === null ? e.cat : toCat(all(), newCat), aliases: aliases.split(',').map((a) => a.trim()).filter(Boolean) }
     ui.store.put('exercises', doc); onSave(doc)
   }
   return (
@@ -52,7 +55,10 @@ export function ExerciseForm({ start, isNew, onSave }: { start: Exercise; isNew:
         {more && <button class="chip" aria-pressed={e.rir} onClick={() => up({ rir: !e.rir })}>RIR przy zapisie</button>}
         {!more && <button class="chip" onClick={() => setMore(true)}>Więcej ustawień…</button>}
       </div>
-      <div><span class="lab">Partia</span><Chips options={Object.entries(CATS).map(([k, [n, h]]) => [k, n, h])} value={e.cat} onPick={(cat) => up({ cat })} /></div>
+      <div><span class="lab">Partia</span>
+        <Chips options={[...catList(all()).map((c): [string, string, number] => [c, catName(c), hue(c)]), ['', '+ Nowa partia']]} value={newCat === null ? e.cat : ''}
+          onPick={(cat) => { if (cat) { setNewCat(null); up({ cat }) } else setNewCat(newCat ?? '') }} /></div>
+      {newCat !== null && <label><span class="lab">Nazwa nowej partii</span><input autoFocus maxLength={40} value={newCat} onInput={(x) => { setNewCat(x.currentTarget.value); setErr('') }} /></label>}
       {more && <label><span class="lab">Inne nazwy, po przecinku</span><input value={aliases} onInput={(x) => setAliases(x.currentTarget.value)} /></label>}
       {!isNew && <p class="mut">Zmiany zadziałają od następnego treningu. Zapisane wyniki się nie zmienią.</p>}
       {err && <p class="err" role="alert">{err}</p>}
@@ -61,7 +67,25 @@ export function ExerciseForm({ start, isNew, onSave }: { start: Exercise; isNew:
   )
 }
 
-export function ExerciseList({ onPick, onNew, extra }: { onPick: (e: Exercise) => void; onNew: (e: Exercise) => void; extra?: (e: Exercise) => string }) {
+/** Zmienia nazwę partii we wszystkich ćwiczeniach. */
+function CatSheet({ cat, done }: { cat: string; done: (to: string) => void }) {
+  const [name, set] = useState(catName(cat))
+  const to = name.trim() ? toCat(all(), name) : cat, joins = to !== cat && catList(all()).includes(to), n = all().filter((e) => !e.deleted && e.cat === cat).length
+  return (
+    <Sheet title="Nazwa partii">
+      <form class="stk" onSubmit={(e) => {
+        e.preventDefault(); if (!name.trim()) return
+        for (const x of moveCat(all(), cat, to)) ui.store.put('exercises', x)
+        done(to); ui.close()
+      }}>
+        <label><span class="lab">Nazwa</span><input autoFocus maxLength={40} value={name} onInput={(e) => set(e.currentTarget.value)} /></label>
+        <p class="mut">{joins ? `Taka partia już jest. Ćwiczenia z „${catName(cat)}” (${n}) przejdą do niej i nie da się tego cofnąć jednym ruchem.` : `Zmiana obejmie ćwiczenia: ${n}. Zapisane wyniki się nie zmienią.`}</p>
+        <button class="btn" disabled={!name.trim()}>{joins ? 'Połącz partie' : 'Zapisz'}</button>
+      </form>
+    </Sheet>
+  )
+}
+export function ExerciseList({ onPick, onNew, extra, manage }: { manage?: boolean; onPick: (e: Exercise) => void; onNew: (e: Exercise) => void; extra?: (e: Exercise) => string }) {
   const [q, setQ] = useState(''), [cat, setCat] = useState('')
   const list = findExercises(ui.store.data, q, cat)
   return (
@@ -69,9 +93,10 @@ export function ExerciseList({ onPick, onNew, extra }: { onPick: (e: Exercise) =
       <input type="search" placeholder="Szukaj lub wpisz nowe" aria-label="Szukaj ćwiczenia" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
       <div class="chips">
         <button class="chip" aria-pressed={!cat} onClick={() => setCat('')}>Wszystkie</button>
-        {Object.entries(CATS).map(([k, [n, h]]) => <button class="chip" key={k} aria-pressed={cat === k} onClick={() => setCat(k)}><span class="dot c" style={H(h)} />{n}</button>)}
+        {catList(all()).map((k) => <button class="chip" key={k} aria-pressed={cat === k} onClick={() => setCat(k)}><span class="dot c" style={H(hue(k))} />{catName(k)}</button>)}
       </div>
-      <div class="stk">
+      {manage && cat && all().some((e) => !e.deleted && e.cat === cat) && <button class="btn s" onClick={() => ui.open(() => <CatSheet cat={cat} done={setCat} />)}>Zmień nazwę partii „{catName(cat)}”</button>}
+      <div class="stk list">
         {list.map((e) => (
           <button class="row sm" key={e.id} onClick={() => onPick(e)}>
             <span class="dot c" style={H(hue(e.cat))} /><span><b>{e.name}</b><small>{catName(e.cat)} · {extra?.(e) || describe(e)}</small></span>

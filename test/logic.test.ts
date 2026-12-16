@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { addExercise, editSet, finish, findExercises, fmtSets, hasTimer, lastSets, locate, logSet, removeSet, startSession, skipRest, suggest, swapExercise, toggleWatch, watchMs } from '../src/logic'
+import { addExercise, editSet, finish, findExercises, fmtSets, hasTimer, lastSets, locate, logSet, progress, removeSet, startSession, skipRest, suggest, swapExercise, toggleWatch, trendOf, watchMs } from '../src/logic'
 import type { Session } from '../src/types'
+import { catList, catName, hue, moveCat, toCat } from '../src/cats'
 import { data, ex } from './fixtures'
 
 const items = (s: Session) => s.blocks.flatMap((b) => b.items)
@@ -125,4 +126,34 @@ it('zamienia ćwiczenie: przed pierwszą serią w miejscu, potem zostawia zrobio
   const clean = swapExercise(s, a, e); expect(items(clean).map((t) => t.exId)).toEqual(['nowe', 'b', 'c']); expect(items(clean)[0]!.load).toBeNull(); expect(items(clean)[0]!.amount).toEqual({ min: 8, max: 12 })
   const half = swapExercise(log(s, a, 70, 8), a, e); expect(items(half).map((t) => [t.exId, t.sets.length, t.goal])).toEqual([['a', 1, 1], ['nowe', 0, 1], ['b', 0, undefined], ['c', 0, undefined]])
   expect(half.cur).toBe(items(half)[1]!.id)
+})
+describe('partie', () => {
+  it('przyjmuje własną nazwę, a istniejącej nie dubluje', () => {
+    const all = [ex('a'), ex('b', { cat: 'Przedramiona' })]
+    expect(toCat(all, '  przedramiona ')).toBe('Przedramiona'); expect(toCat(all, 'BICEPS')).toBe('bi')
+    const hip = toCat(all, 'hip'); expect(catName(hip)).toBe('Hip'); expect(hue(hip)).toBeGreaterThanOrEqual(0)
+    expect(catList(all)).toContain('Przedramiona'); expect(catList(all)).toContain('calf')
+  })
+  it('zmienia nazwę i łączy partie', () => {
+    const moved = moveCat([ex('a'), ex('b', { cat: 'bi' })], 'hpush', 'Klatka')
+    expect(moved.map((e) => [e.id, e.cat])).toEqual([['a', 'Klatka']])
+    const all = [...moved, ex('b', { cat: 'bi' })]; expect(catList(all)).toContain('Klatka'); expect(catList(all)).not.toContain('hpush')
+    expect(catList(moveCat(all, 'Klatka', 'hpush'))).toContain('hpush')
+  })
+})
+describe('progres', () => {
+  const set = (weight: number | null, amount: number) => ({ id: 'x', at: 0, by: 't', weight, amount })
+  it('ocenia zmianę i nie zgaduje, gdy ciężar i powtórzenia idą w przeciwne strony', () => {
+    expect([[70, 8, 75, 8], [70, 8, 70, 9], [70, 8, 70, 8], [70, 8, 65, 8], [70, 8, 80, 5], [70, 8, 60, 12]].map(([a, b, c, d]) => trendOf(set(a!, b!), set(c!, d!)))).toEqual(['up', 'up', 'same', 'down', 'mixed', 'mixed'])
+    expect(trendOf(set(null, 30), set(null, 40))).toBe('up'); expect(trendOf(set(null, 8), set(60, 8))).toBe('mixed')
+  })
+  it('porównuje pierwszy i ostatni trening w okresie, a inne jednostki pomija', () => {
+    const at = (t: number, w: number, unit: 'kg' | 'lbs' = 'kg') => {
+      const d = data(); d.exercises.a = ex('a', { unit }); let s = startSession(d, 'k', d.plans.p!, t); const id = items(s)[0]!.id
+      s = log(log(s, id, w, 8), id, w - 10, 12); return finish(s, t + 5)
+    }
+    const list = [at(300, 75), at(100, 90), at(200, 70)]
+    const p = progress(list, 150); expect(p.length).toBe(1); expect([p[0]!.first.best.weight, p[0]!.last.best.weight, p[0]!.trend]).toEqual([70, 75, 'up'])
+    expect(progress(list, 0)[0]!.trend).toBe('down'); expect(progress([at(1, 100, 'lbs'), at(2, 50)], 0)[0]!.trend).toBe('new'); expect(progress(list, 999)).toEqual([])
+  })
 })

@@ -1,0 +1,56 @@
+// Widok trenera na komputerze, na zmyślonych osobach: node test/e2e-komputer.mjs <plik-startowy.json> [folder na zrzuty]
+import { spawn } from 'node:child_process'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import assert from 'node:assert/strict'
+import { webkit } from 'playwright'
+const [file, shots] = process.argv.slice(2), DAY = 86400000, now = Date.now()
+const data = JSON.parse(readFileSync(file)), ex = Object.fromEntries(data.exercises.map((e) => [e.id, e])), plans = data.plans
+data.clients = ['Ada', 'Bartek', 'Celina', 'Darek', 'Ela', 'Filip'].map((name, i) => ({ id: `k${i}`, updatedAt: 1, name, hue: (18 + i * 67) % 360, note: '' }))
+data.sessions = [[12, 1], [9, 0], [6, -1], [4, 1], [1, 0]].flatMap(([n, dir], c) => Array.from({ length: n }, (_, k) => {
+  const p = plans[k % 2], at = now - (n - k) * 5 * DAY - c * DAY
+  return { id: `s${c}-${k}`, updatedAt: 1, clientId: `k${c}`, planId: p.id, name: p.name, title: p.title, startedAt: at, endedAt: at + 3600000, cur: null, rest: null, watch: null,
+    blocks: p.blocks.map((b, i) => ({ ...b, items: b.items.map((t, j) => { const e = ex[t.exId], step = (i + j) % 3 ? dir * Math.floor(k / 2) : 0
+      return { ...t, id: `t${c}-${k}-${i}-${j}`, ex: e, sets: [0, 1].map((q) => ({ id: `x${c}-${k}-${i}-${j}-${q}`, at, by: 'trener', amount: t.amount?.min ?? 8, ...(t.secs && { secs: t.secs }), weight: e.weight === 'none' ? null : Math.max(0, (t.load?.min ?? 20) + step * e.step) })) } }) })) }
+}))
+const demo = join(mkdtempSync(join(tmpdir(), 'dziennik-')), 'demo.json'); writeFileSync(demo, JSON.stringify(data))
+const server = spawn('npx', ['vite', 'preview', '--port', '4196', '--strictPort'], { stdio: 'ignore', detached: true })
+try {
+  const b = await webkit.launch(), errors = []
+  for (const scheme of ['light', 'dark']) {
+    const page = await b.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: scheme }), btn = (name) => page.getByRole('button', { name, exact: true })
+    page.on('pageerror', (e) => errors.push(String(e))); page.setDefaultTimeout(6000)
+    const shot = (n) => shots && page.screenshot({ path: join(shots, `k-${scheme}-${n}.png`) })
+    for (let i = 0; ; i++) try { await page.goto('http://localhost:4196/'); break } catch (e) { if (i > 20) throw e; await new Promise((r) => setTimeout(r, 300)) }
+    await btn('Wczytaj dane z pliku').click(); await page.locator('input[type=file]').setInputFiles(demo); await page.getByText(/Wczytano pozycje/).waitFor(); await btn('Zamknij').click()
+    const row = (n) => page.locator('tbody tr', { hasText: n }).first().innerText()
+    assert.equal(await page.locator('tbody tr').count(), 6); assert.match(await row('Ada'), /12/); assert.match(await row('Ela'), /Za mało danych/); assert.match(await row('Filip'), /Jeszcze bez treningu/); await shot('1-lista')
+    await btn('30 dni').click(); assert.match(await row('Ada'), /^A\s*Ada\s+[567]\s+łącznie 12/); await btn('90 dni').click()
+    await page.getByRole('button', { name: /^Bez progresu/ }).click(); assert.match(await page.locator('tbody tr').first().innerText(), /Bartek|Celina/)
+    await btn('Ada').or(page.getByRole('button', { name: /Ada$/ })).first().click(); await page.getByText('Progres na ćwiczeniach').waitFor(); await shot('2-osoba')
+    await page.getByRole('button', { name: /^↑ Progres \d/ }).click(); const bench = page.locator('tbody tr'); assert.equal(await page.locator('tbody .tr:not(.up)').count(), 0)
+    await bench.first().click(); await page.locator('.sheet').waitFor(); await shot('3-wyniki'); assert.ok((await page.locator('main .chip').last().boundingBox()).height < 50, 'filtry są rozciągnięte'); await page.locator('.sheet .row').first().click(); await page.getByText('Kopiuj jako tekst').waitFor(); await shot('4-trening')
+    await page.goBack(); await page.getByText('Progres na ćwiczeniach').waitFor(); await page.goBack(); await page.locator('tbody tr', { hasText: 'Filip' }).waitFor()
+    // własna partia: dodanie, zmiana nazwy, połączenie
+    await btn('Ćwiczenia').click(); await shot('5-cwiczenia'); await btn('+ Nowe ćwiczenie').click(); await page.getByLabel('Nazwa', { exact: true }).fill('Uginanie nadgarstków')
+    await btn('+ Nowa partia').click(); await btn('Zapisz').click(); await page.getByText('Wpisz nazwę partii').waitFor(); await page.getByLabel('Nazwa nowej partii').fill('przedramiona'); assert.equal(await page.getByRole('alert').count(), 0); await shot('6-partia'); await btn('Zapisz').click()
+    await page.locator('.chips').getByRole('button', { name: 'Przedramiona' }).click(); assert.equal(await page.locator('.list .row').count(), 1)
+    await page.getByRole('button', { name: /Zmień nazwę partii/ }).click(); await page.getByLabel('Nazwa', { exact: true }).fill('Chwyt'); await btn('Zapisz').click(); await page.getByRole('button', { name: /Zmień nazwę partii „Chwyt”/ }).waitFor()
+    assert.equal(await page.locator('.chips').getByRole('button', { name: 'Przedramiona' }).count(), 0)
+    await page.locator('.chips').getByRole('button', { name: 'Dupa' }).click(); await page.getByRole('button', { name: /Zmień nazwę/ }).click(); await page.getByLabel('Nazwa', { exact: true }).fill('Pośladki'); await btn('Zapisz').click()
+    await page.getByRole('button', { name: /„Pośladki”/ }).waitFor(); assert.equal(await page.locator('.list .row').count(), 3); assert.equal(await page.getByText('Dupa').count(), 0)
+    await page.getByRole('button', { name: /Zmień nazwę/ }).click(); await page.getByLabel('Nazwa', { exact: true }).fill('chwyt'); await btn('Połącz partie').click(); await page.getByRole('button', { name: /„Chwyt”/ }).waitFor(); assert.equal(await page.locator('.list .row').count(), 4)
+    // najwęższe okno komputera
+    await page.setViewportSize({ width: 900, height: 640 }); await btn('Podopieczni').click(); await shot('7-waskie')
+    for (const open of [null, 'Celina']) { if (open) await page.locator('tbody tr', { hasText: open }).click(); assert.equal(await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('main')].some((m) => m.scrollWidth > m.clientWidth)), false, `wystaje: ${open}`) }
+    await shot('8-waska-osoba')
+    for (const width of [900, 1199, 1200, 1440]) {
+      await page.setViewportSize({ width, height: 700 })
+      assert.equal(await page.evaluate(() => { const t = document.querySelector('main table').getBoundingClientRect(), r = document.querySelector('.rail').getBoundingClientRect(); return t.right <= r.left || t.bottom <= r.top }), true, `tabela zachodzi na panel przy ${width}`)
+    }
+    // telefon obrócony poziomo zostaje przy widoku telefonu
+    await page.setViewportSize({ width: 956, height: 440 }); await page.waitForTimeout(200); assert.equal(await page.locator('aside').count(), 0); await page.close()
+  }
+  assert.deepEqual(errors, []); await b.close(); console.log('OK: widok na komputerze')
+} finally { process.kill(-server.pid) }

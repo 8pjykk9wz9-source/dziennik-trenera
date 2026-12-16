@@ -10,7 +10,8 @@ export interface ExConfig {
   /** Brak wartości znaczy „ze stoperem”. Dotyczy tylko ćwiczeń na czas. */
   timer?: boolean
 }
-export interface Exercise extends Doc, ExConfig { aliases: string[] }
+/** cat: klucz partii startowej albo własna nazwa. wasCats: partie, których nazwę trener zmienił. */
+export interface Exercise extends Doc, ExConfig { aliases: string[]; wasCats?: string[] }
 export interface Client extends Doc { name: string; hue: number; note: string }
 
 export interface PlanItem { exId: string; amount: Range | null; secs?: number; load: Range | null; goal?: number; note: string }

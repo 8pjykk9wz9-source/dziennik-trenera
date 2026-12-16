@@ -4,10 +4,11 @@ import { registerSW } from 'virtual:pwa-register'
 import { Account, cloudText, CloudStatus, startSync } from './account'
 import { hue } from './cats'
 import { ExerciseList, openForm } from './exercises'
-import { alive, fmtSets, letters, sessionText, setCount, side, startSession, uid } from './logic'
+import { ClientProgress, Overview, Side } from './desk'
+import { alive, fmtSets, history, letters, sessionText, setCount, side, startSession, uid } from './logic'
 import { Store } from './store'
 import type { Plan } from './types'
-import { Danger, H, mmss, Sheet, ui, useNow } from './ui'
+import { Avatar, Danger, date, H, isWide, mmss, Sheet, ui, useNow } from './ui'
 import { liveSessions, SetSheet, Work } from './work'
 import './style.css'
 
@@ -15,10 +16,8 @@ import './style.css'
 const sw = { update: false }
 const applyUpdate = registerSW({ onNeedRefresh: () => { sw.update = true; ui.notify() } })
 
-const date = (t: number) => new Date(t).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' })
-const done = (clientId: string) => alive(ui.store.data.sessions).filter((s) => s.clientId === clientId && s.endedAt).sort((a, b) => b.startedAt - a.startedAt)
-const Avatar = ({ name, h }: { name: string; h: number }) => <span class="av c" style={H(h)}>{name.trim()[0] ?? '?'}</span>
-const Tabs = ({ at }: { at: 'home' | 'lib' }) => (
+const done = (clientId: string) => history(ui.store.data, clientId)
+const Tabs = ({ at }: { at: 'home' | 'lib' }) => isWide() ? null : (
   <nav>
     <button aria-pressed={at === 'home'} onClick={() => ui.go({ v: 'home' })}>Podopieczni</button>
     <button aria-pressed={at === 'lib'} onClick={() => ui.go({ v: 'lib' })}>Ćwiczenia</button>
@@ -37,19 +36,19 @@ function Home() {
   const clients = alive(ui.store.data.clients).sort((a, b) => a.name.localeCompare(b.name, 'pl')), live = liveSessions()
   return (
     <>
-      <header><h1>Podopieczni</h1><button class="ic" aria-label="Dane i konto" onClick={() => ui.open(() => <BackupSheet />)}>⋯</button></header>
+      <header><h1>Podopieczni</h1>{isWide() ? <button class="btn" onClick={() => ui.open(() => <ClientSheet />)}>+ Dodaj podopiecznego</button> : <button class="ic" aria-label="Dane i konto" onClick={() => ui.open(() => <BackupSheet />)}>⋯</button>}</header>
       <main>
         {sw.update && !live.length && <button class="btn" onClick={() => applyUpdate(true)}>Jest nowa wersja. Włącz</button>}
         {!!live.length && <><h2>Trwa teraz</h2><div class="stk">{live.map((s) => <LiveRow key={s.id} id={s.id} />)}</div><h2>Wszyscy</h2></>}
         {!clients.length && <section class="empty"><h2>Nie ma jeszcze podopiecznych</h2><p>Dodaj pierwszą osobę albo wczytaj plik z danymi.</p>
           <button class="btn s" onClick={() => ui.open(() => <BackupSheet />)}>Wczytaj dane z pliku</button></section>}
-        <div class="stk">
+        {isWide() ? !!clients.length && <Overview /> : <div class="stk">
           {clients.map((c) => { const d = done(c.id); return (
             <button class="row" key={c.id} onClick={() => ui.go({ v: 'client', id: c.id })}>
               <Avatar name={c.name} h={c.hue} /><span><b>{c.name}</b><small>{d[0] ? `Ostatnio ${d[0].name} · ${date(d[0].startedAt)}` : 'Jeszcze bez treningu'}</small></span><span class="go">›</span>
             </button>) })}
           <button class="btn s" onClick={() => ui.open(() => <ClientSheet />)}>+ Dodaj podopiecznego</button>
-        </div>
+        </div>}
         <CloudStatus />
       </main>
       <Tabs at="home" />
@@ -102,7 +101,9 @@ function ClientView({ id }: { id: string }) {
   return (
     <>
       <header><button class="ic" onClick={() => ui.go({ v: 'home' })} aria-label="Wróć">‹</button><h1 class="mid">{c.name}</h1></header>
-      <main>
+      <main class="client">
+        {isWide() && <ClientProgress id={id} />}
+        <div class="rail">
         {live ? <button class="btn" onClick={() => ui.go({ v: 'work', id: live.id })}>Wróć do trwającego treningu</button> : <>
           <h2>Zacznij trening</h2>
           <div class="stk">
@@ -116,6 +117,7 @@ function ClientView({ id }: { id: string }) {
         {hist.length ? <div class="stk">{hist.map((s) => (
           <button class="row" key={s.id} onClick={() => ui.go({ v: 'sess', id: s.id })}><span class="lt grey">{s.name.slice(0, 4)}</span><span><b>{s.title || s.name}</b><small>{date(s.startedAt)} · serie: {setCount(s)}</small></span><span class="go">›</span></button>
         ))}</div> : <p class="mut">Pojawi się po pierwszym zakończonym treningu.</p>}
+        </div>
       </main>
     </>
   )
@@ -152,7 +154,7 @@ function Library() {
   return (
     <>
       <header><h1>Ćwiczenia</h1></header>
-      <main><ExerciseList onPick={(e) => openForm(e, false, () => ui.close())} onNew={(e) => openForm(e, true, () => ui.close())} /></main>
+      <main class="lib"><ExerciseList manage onPick={(e) => openForm(e, false, () => ui.close())} onNew={(e) => openForm(e, true, () => ui.close())} /></main>
       <Tabs at="lib" />
     </>
   )
@@ -176,7 +178,7 @@ function App() {
   return (
     <>
       {ui.store.failed && <p class="alarm" role="alert">Ostatnia zmiana nie jest jeszcze zapisana. Nie zamykaj aplikacji, próbuję ponownie.</p>}
-      <Screen />
+      {isWide() ? <><Side openData={() => ui.open(() => <BackupSheet />)} /><div class={`pane ${ui.view.v}`}><Screen /></div></> : <Screen />}
       {ui.toast && <div class="toast" role="status"><span>{ui.toast.text}</span>{ui.toast.undo && <button onClick={() => { const f = ui.toast?.undo; ui.toast = null; f?.(); ui.notify() }}>Cofnij</button>}</div>}
       {ui.sheet?.()}
     </>

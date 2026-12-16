@@ -54,3 +54,24 @@ nav button{flex:1;border-radius:11px;font-weight:600;font-size:15px;text-align:c
 .grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.grid button{background:var(--pl);border-radius:14px;height:54px;text-align:center;font-weight:650;font-size:18px}.grid [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .lab{font-size:14px;color:var(--mut);margin-bottom:6px;display:block}
 .toast{position:fixed;left:0;right:0;margin:auto;width:max-content;max-width:min(94%,560px);top:calc(env(safe-area-inset-top) + var(--top,0px) + 8px);box-shadow:0 4px 18px #0004;background:var(--ink);color:var(--bg);border-radius:99px;padding:2px 8px 2px 18px;display:flex;align-items:center;gap:12px;z-index:6;font-weight:560;font-size:15px;min-height:48px}.toast span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.toast button{padding:0 14px;font-weight:750;text-decoration:underline}
+.rail{display:flex;flex-direction:column;gap:14px}.rail>*{flex:none}
+/* Komputer */
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media (hover:hover){.row:is(button):not(.c):hover,.chip[aria-pressed=false]:hover{background:var(--pl2)}tbody tr:hover{background:var(--pl)}}
+@media (min-width:900px) and (min-height:560px){
+#app{max-width:none;flex-direction:row}#app>.alarm{position:fixed;inset:0 0 auto;z-index:7}
+aside{width:232px;flex:none;display:flex;flex-direction:column;gap:4px;padding:24px 14px 16px;background:var(--pl)}aside .logo{font-size:18px;letter-spacing:-.01em;padding:0 12px 18px}
+aside button{border-radius:12px;padding:0 12px;font-weight:600}aside button:hover{background:var(--pl2)}aside [aria-pressed=true]{background:var(--bg)}aside .end{margin-top:auto}
+.pane{flex:1;display:flex;flex-direction:column;max-width:1240px;margin:0 auto;padding:12px 24px 0}.pane.work,.pane.sess{max-width:680px}.pane header{padding-bottom:16px}
+.pane>footer{flex:none;padding:8px 16px 16px;border-top:1px solid var(--pl2)}
+main.client{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:32px;align-content:start;align-items:start}.client h2{margin:0}
+.lib .list{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}.lib .chips{flex-wrap:wrap;overflow:visible}.lib>.btn{align-self:start}
+.scrim{align-items:center}.sheet{max-width:560px;border-radius:28px}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:4px}.bar .chips{flex:none}
+table{width:100%;border-collapse:collapse;font-size:15px}th{text-align:left;font-weight:600;font-size:14px;color:var(--mut);padding:0 12px;height:40px;border-bottom:1px solid var(--pl2)}
+td{padding:8px 12px;border-bottom:1px solid var(--pl2);height:64px}td small{display:block}tbody tr{cursor:pointer}
+.who{display:flex;align-items:center;gap:12px;width:100%}.who b{font-weight:620}.res{flex:1}.row>.res+.go{flex:none}
+.tr{display:inline-flex;gap:6px;align-items:center;border-radius:99px;padding:3px 11px;font-weight:620;font-size:14px;background:var(--pl2);white-space:nowrap}.tr i{font-style:normal;font-weight:750}
+.tr.up{background:light-dark(#d5f5de,#12401f);color:light-dark(#0c5a25,#8ff0ab)}.tr.down{background:light-dark(#fde0e3,#4a161d);color:light-dark(#9c1322,#ffb0b8)}.tr.zero{background:none;color:var(--mut)}.tr.new{background:none;color:var(--mut);padding:0}
+}
+@media (min-width:900px) and (max-width:1199px) and (min-height:560px){main.client{display:flex}.bar{flex-wrap:wrap}aside{width:200px}}

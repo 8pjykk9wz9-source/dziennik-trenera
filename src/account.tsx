@@ -2,7 +2,7 @@ import { useRef, useState } from 'preact/hooks'
 import { Cloud, CloudError } from './cloud'
 import { CLOUD } from './config'
 import { Sync } from './sync'
-import { Sheet, ui } from './ui'
+import { isWide, Sheet, ui } from './ui'
 
 const cloud = CLOUD.url ? new Cloud(CLOUD.url, CLOUD.key) : null
 let sync: Sync | null = null
@@ -19,11 +19,12 @@ export function startSync() {
 }
 
 const items = (n: number) => `${n} ${n === 1 ? 'zmiana czeka' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'zmiany czekają' : 'zmian czeka'} na wysłanie`
+const here = () => (isWide() ? 'tym komputerze' : 'tym telefonie')
 export function cloudText(): string {
-  if (!ui.store.owner) return 'Dane są tylko na tym telefonie'
+  if (!ui.store.owner) return `Dane są tylko na ${here()}`
   const n = ui.store.pending().length, st = sync?.status
   if (st === 'login') return 'Kopia w chmurze stoi. Zaloguj się ponownie'
-  if (st === 'error') return 'Kopia w chmurze nie działa. Dane są na tym telefonie'
+  if (st === 'error') return `Kopia w chmurze nie działa. Dane są na ${here()}`
   if (n) return st === 'offline' ? `Bez internetu · ${items(n)}` : items(n)
   return st === 'offline' ? 'Wszystko w chmurze · teraz bez internetu' : 'Wszystko zapisane w chmurze'
 }
@@ -48,7 +49,7 @@ export function Account() {
   return (
     <>
       <p class="mut">Konto: {cloud.session?.email}</p>
-      <button class="btn d" onClick={out}>{sure ? 'Na pewno? Dane znikną z tego telefonu, zostaną w chmurze' : 'Wyloguj'}</button>
+      <button class="btn d" onClick={out}>{sure ? `Na pewno? Dane znikną z tego ${isWide() ? 'komputera' : 'telefonu'}, zostaną w chmurze` : 'Wyloguj'}</button>
       {msg && <p class="err" role="alert">{msg}</p>}
     </>
   )
@@ -64,7 +65,7 @@ function LoginSheet() {
     setBusy(true); setErr('')
     try {
       const s = await cloud!.signIn(to, word)
-      if (ui.store.owner && ui.store.owner !== s.user) setErr('Na tym telefonie są dane innego konta. Zaloguj się na tamto konto i najpierw się wyloguj.')
+      if (ui.store.owner && ui.store.owner !== s.user) setErr(`Na ${here()} są dane innego konta. Zaloguj się na tamto konto i najpierw się wyloguj.`)
       else {
         cloud!.accept(s)
         if (!ui.store.owner) ui.store.setOwner(s.user)

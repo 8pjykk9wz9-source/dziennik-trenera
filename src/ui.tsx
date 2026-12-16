@@ -5,6 +5,9 @@ import type { Store } from './store'
 export type View = { v: 'home' } | { v: 'lib' } | { v: 'client'; id: string } | { v: 'work'; id: string } | { v: 'sess'; id: string }
 interface Toast { text: string; undo?: () => void }
 
+/** Widok na komputer. Warunek wysokości wyklucza telefon obrócony poziomo. */
+const WIDE = matchMedia('(min-width:900px) and (min-height:560px)')
+export const isWide = () => WIDE.matches
 const VIEW_KEY = 'dziennik-widok'
 const listeners = new Set<() => void>()
 /** Stan ekranu. Dane treningu są w Store; tu tylko to, co aktualnie widać. */
@@ -16,6 +19,7 @@ export const ui = {
   notify() { listeners.forEach((f) => f()) },
   subscribe(f: () => void) { listeners.add(f); return () => { listeners.delete(f) } },
   go(view: View) {
+    if (isWide()) window.history.pushState(view, '')
     ui.view = view; ui.sheet = null; ui.toast = null // „Cofnij” nie może działać na innym ekranie
     try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)) } catch { /* tylko wygoda */ }
     ui.notify()
@@ -31,6 +35,13 @@ export const ui = {
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? 'null'); if (v?.v) ui.view = v } catch { /* start od listy */ }
 
+WIDE.addEventListener('change', () => ui.notify())
+// Przyciski „wstecz” i „dalej” przeglądarki.
+window.history.replaceState(ui.view, '')
+addEventListener('popstate', (e) => { ui.view = (e.state as View | null) ?? { v: 'home' }; ui.sheet = null; ui.toast = null; ui.notify() })
+
+export const date = (t: number) => new Date(t).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' })
+export const Avatar = ({ name, h }: { name: string; h: number }) => <span class="av c" style={H(h)}>{name.trim()[0] ?? '?'}</span>
 export function useNow(ms = 500) {
   const [now, set] = useState(Date.now())
   useEffect(() => { const t = setInterval(() => set(Date.now()), ms); return () => clearInterval(t) }, [ms])

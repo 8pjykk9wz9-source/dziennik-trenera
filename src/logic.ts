@@ -162,6 +162,41 @@ export const finish = (s: Session, now: number): Session => ({
 })
 export const setCount = (s: Session) => s.blocks.reduce((a, b) => a + b.items.reduce((q, t) => q + t.sets.length, 0), 0)
 
+/** Zakończone treningi podopiecznego, od najnowszego. */
+export const history = (data: Data, clientId: string) =>
+  alive(data.sessions).filter((s) => s.clientId === clientId && s.endedAt).sort((a, b) => b.startedAt - a.startedAt)
+
+/* ---- progres ---- */
+export type Trend = 'up' | 'same' | 'down' | 'mixed' | 'new'
+export interface Result { sid: string; at: number; ex: ExConfig; sets: SetRec[]; best: SetRec }
+export interface ExProgress { exId: string; name: string; results: Result[]; first: Result; last: Result; trend: Trend }
+const volume = (s: SetRec) => s.amount * (s.secs ?? 1)
+const bestSet = (sets: SetRec[]) => sets.reduce((a, b) => (((b.weight ?? -1) - (a.weight ?? -1) || volume(b) - volume(a)) > 0 ? b : a))
+const comparable = (a: ExConfig, b: ExConfig) => a.measure === b.measure && a.weight === b.weight && a.unit === b.unit && a.perSide === b.perSide
+/** Gdy ciężar i powtórzenia idą w przeciwne strony, nie zgadujemy, co jest lepsze. */
+export function trendOf(a: SetRec, b: SetRec): Trend {
+  if ((a.weight === null) !== (b.weight === null)) return 'mixed'
+  const w = Math.sign((b.weight ?? 0) - (a.weight ?? 0)), v = Math.sign(volume(b) - volume(a))
+  return w * v < 0 ? 'mixed' : w + v > 0 ? 'up' : w + v < 0 ? 'down' : 'same'
+}
+/** Porównuje pierwszy i ostatni wynik każdego ćwiczenia od podanej chwili. Wyniki w innych jednostkach niż ostatni pomija. */
+export function progress(sessions: Session[], since: number): ExProgress[] {
+  const by = new Map<string, Result[]>()
+  for (const s of sessions.filter((x) => x.endedAt && x.startedAt >= since).sort((a, b) => a.startedAt - b.startedAt)) {
+    for (const t of s.blocks.flatMap((b) => b.items)) {
+      if (!t.sets.length) continue
+      const list = by.get(t.exId) ?? [], prev = list.at(-1)
+      by.set(t.exId, list)
+      if (prev?.sid === s.id && comparable(prev.ex, t.ex)) { prev.sets = [...prev.sets, ...t.sets]; prev.best = bestSet(prev.sets) }
+      else list.push({ sid: s.id, at: s.startedAt, ex: t.ex, sets: t.sets, best: bestSet(t.sets) })
+    }
+  }
+  return [...by].map(([exId, list]) => {
+    const last = list.at(-1)!, results = list.filter((r) => comparable(r.ex, last.ex)), first = results[0]!
+    return { exId, name: last.ex.name, results, first, last, trend: results.length < 2 ? 'new' : trendOf(first.best, last.best) }
+  })
+}
+
 /** Litery bloków liczone osobno w każdej części treningu, jak w notatkach. */
 export function letters(s: { blocks: { section: string }[] }): string[] {
   const n: Record<string, number> = {}
