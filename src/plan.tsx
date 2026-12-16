@@ -1,7 +1,8 @@
 import { useState } from 'preact/hooks'
 import { hue } from './cats'
+import { Grip, type Slot } from './drag'
 import { ExerciseList, openForm } from './exercises'
-import { addToPlan, editBlock, editItem, fmtGoal, fmtSets, history, joinPrev, lastSets, letters, moveBlock, moveItem, newPlan, removeItem, setSection, splitItem, stale, startSession, unitOf } from './logic'
+import { addToPlan, dropItem, editBlock, editItem, fmtGoal, fmtSets, history, joinPrev, lastSets, letters, moveBlock, moveItem, newPlan, removeItem, setSection, splitItem, stale, startSession, unitOf } from './logic'
 import type { Exercise, Plan, Range, Session } from './types'
 import { Chips, Danger, H, isWide, Sheet, ui, when } from './ui'
 
@@ -28,10 +29,36 @@ export function PlanView({ id, client }: { id: string; client: string }) {
   const back = () => { if (!plan(id).blocks.length) ui.store.remove('plans', id); ui.go({ v: 'client', id: client }) }
   const add = (e: Exercise) => { put(addToPlan(plan(id), e)); ui.close() }
   const openAdd = () => ui.open(() => <Sheet title="Dodaj ćwiczenie"><ExerciseList onPick={add} onNew={(e) => openForm(e, true, add)} extra={(e) => fmtSets(lastSets(ui.store.data, client, e.id, e), e)} /></Sheet>)
-  const arrows = (what: string, go: (dir: -1 | 1) => void, first: boolean, last: boolean) => <>
-    <button class="ar" aria-label={`Wyżej: ${what}`} disabled={first} onClick={() => go(-1)}>↑</button>
-    <button class="ar" aria-label={`Niżej: ${what}`} disabled={last} onClick={() => go(1)}>↓</button>
-  </>
+  const change = (next: Plan, text: string) => {
+    const before = plan(id)
+    if (JSON.stringify(next.blocks) === JSON.stringify(before.blocks)) return
+    put(next); ui.say(text, () => put({ ...plan(id), blocks: before.blocks }))
+  }
+  /** Miejsca, w które można upuścić ćwiczenie. Cała superseria trafia tylko między bloki. */
+  const slots = (whole: boolean) => (list: HTMLElement): Slot[] => {
+    const top = list.getBoundingClientRect().top, at = (el: Element) => { const r = el.getBoundingClientRect(); return { a: r.top - top, b: r.bottom - top } }
+    const out: Slot[] = []
+    let prev = 0
+    list.querySelectorAll('.blk').forEach((el, i) => {
+      const b = plan(id).blocks[i]!, before = plan(id).blocks[i - 1], rows = [...el.querySelectorAll('.it')].map(at), first = at(el.querySelector('.sup, .it')!).a
+      if (before && before.section !== b.section) out.push({ y: prev + 4, to: { i, j: null, section: before.section }, text: `Osobno, ${before.section}` }, { y: first - 3, to: { i, j: null, section: b.section }, text: `Osobno, ${b.section}` })
+      else out.push({ y: before ? (prev + first) / 2 : first - 3, to: { i, j: null, section: b.section }, text: 'Osobno' })
+      if (!whole && rows.length > 1) rows.forEach((r, j) => {
+        out.push({ y: j ? (rows[j - 1]!.b + r.a) / 2 : r.a + 12, to: { i, j }, text: `W superserii ${lt[i]}` })
+        if (j === rows.length - 1) out.push({ y: r.b - 12, to: { i, j: j + 1 }, text: `W superserii ${lt[i]}` })
+      })
+      prev = rows.at(-1)!.b
+      if (i === n - 1) out.push({ y: prev + 8, to: { i: n, j: null, section: b.section }, text: 'Osobno' })
+    })
+    return out
+  }
+  const grip = (label: string, i: number, j: number | null) => {
+    const blocks = p.blocks
+    return <Grip label={`Przesuń: ${label}`} slots={slots(j === null)}
+      onStep={(d) => put(j === null ? moveBlock(plan(id), i, d) : moveItem(plan(id), i, j, d))}
+      // Gdy w trakcie przeciągania plan zmieni się z innego urządzenia, numery już nie pasują.
+      onDrop={(to) => { if (plan(id).blocks === blocks) change(dropItem(plan(id), i, j, to), 'Zmieniono kolejność') }} />
+  }
   return (
     <>
       <header><button class="ic" onClick={back} aria-label="Wróć">‹</button><h1 class="mid">{ui.store.data.clients[client]?.name}: plan</h1></header>
@@ -41,22 +68,24 @@ export function PlanView({ id, client }: { id: string; client: string }) {
             <label><span class="lab">Opis</span><input maxLength={60} placeholder="np. Klatka, łapy" value={p.title} onInput={(e) => put({ ...plan(id), title: e.currentTarget.value })} /></label></div>
           {!p.clientId && <p class="mut">Ten plan jest wspólny. Zmiana będzie widoczna u wszystkich podopiecznych.</p>}
           {!n && <section class="empty"><h2>Dodaj pierwsze ćwiczenie</h2><p>Serie, powtórzenia i ciężar ustawisz po stuknięciu w ćwiczenie.</p></section>}
-          {p.blocks.map((b, i) => (
-            <section class="blk" key={b.items[0]!.exId + i}>
+          {!!n && <p class="mut">Złap za kropki i przeciągnij, żeby zmienić kolejność.</p>}
+          <div class="plan" data-list>{p.blocks.map((b, i) => (
+            <section class="blk" key={b.items[0]!.exId + i} {...(b.items.length > 1 && { 'data-drag': '' })}>
               <div class="bh"><b>{b.section !== p.blocks[i - 1]?.section ? b.section : ''}</b><span>{b.sets.min === b.sets.max ? b.sets.max : `${b.sets.min}–${b.sets.max}`} ×{b.rest ? ` · przerwa ${b.rest} s` : ''}</span></div>
-              {b.items.length > 1 && <div class="sup"><span>Superseria {lt[i]}</span>{arrows(`superseria ${lt[i]}`, (d) => put(moveBlock(plan(id), i, d)), i === 0, i === n - 1)}</div>}
+              {b.items.length > 1 && <div class="sup">{grip(`superseria ${lt[i]}, ${b.section}`, i, null)}<span>Superseria {lt[i]}</span></div>}
               {b.items.map((t, j) => { const e = ui.store.data.exercises[t.exId]; if (!e) return null
                 const prev = fmtSets(lastSets(ui.store.data, client, e.id, e), e)
                 return (
-                  <div class="it" key={t.exId + j}>
+                  <div class="it" key={t.exId + j} data-drag>
+                    {grip(e.name, i, j)}
                     <button class="o" onClick={() => ui.open(() => <ItemEdit id={id} client={client} i={i} j={j} />)}>
                       <span class="lt c" style={H(hue(e.cat))}>{lt[i]}{j + 1}</span>
                       <span><b>{e.name}</b><small>{[t.amount || t.load ? fmtGoal(t, e) : '', t.note].filter(Boolean).join(' · ') || 'Bez celu'}{prev && ` · ostatnio ${prev}`}</small></span>
                     </button>
-                    {arrows(e.name, (d) => put(moveItem(plan(id), i, j, d)), i === 0 && j === 0 && b.items.length === 1, i === n - 1 && j === b.items.length - 1 && b.items.length === 1)}
+                    <button class="ar x" aria-label={`Usuń: ${e.name}`} onClick={() => change(removeItem(plan(id), i, j), `Usunięto: ${e.name}`)}>×</button>
                   </div>) })}
             </section>
-          ))}
+          ))}</div>
         </section>
         <div class="rail">
           <Hints id={id} client={client} />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addToPlan, joinPrev, moveItem, newPlan, setSection, stale, whyText, sessionText, addExercise, editSet, finish, findExercises, fmtSets, hasTimer, lastSets, locate, logSet, progress, removeSet, startSession, skipRest, suggest, swapExercise, toggleWatch, trendOf, watchMs } from '../src/logic'
+import { addToPlan, dropItem, joinPrev, moveItem, newPlan, setSection, stale, whyText, sessionText, addExercise, editSet, finish, findExercises, fmtSets, hasTimer, lastSets, locate, logSet, progress, removeSet, startSession, skipRest, suggest, swapExercise, toggleWatch, trendOf, watchMs } from '../src/logic'
 import type { Session } from '../src/types'
 import { catList, catName, hue, moveCat, toCat } from '../src/cats'
 import { data, ex } from './fixtures'
@@ -187,6 +187,13 @@ describe('układanie treningu', () => {
     const { d, s } = past(0), day = 86400000; d.sessions[s.id] = s
     const note: Session = { ...s, id: 'n', startedAt: 25 * day, endedAt: 25 * day + 1, approx: true, blocks: s.blocks.map((b) => ({ ...b, items: b.items.slice(0, 1).map((t) => ({ ...t, sets: [] })) })) }
     d.sessions.n = note; expect(stale(d, 'k', 30 * day, []).map((x) => x.e.id)).toEqual(['b']); expect(sessionText(note)).toContain('bez wyniku'); expect(progress([note], 0)).toEqual([])
+  })
+  it('przeciąganie: między bloki, do superserii, z niej i do innej części', () => {
+    const p = setSection(addToPlan(data().plans.p!, ex('d')), 1, 'pre'); expect(ids(p)).toEqual(['pre:c', 'main:a+b', 'main:d'])
+    const to = (i: number, j: number | null, at: Parameters<typeof dropItem>[3]) => ids(dropItem(p, i, j, at))
+    expect(to(2, 0, { i: 1, j: 1 })).toEqual(['pre:c', 'main:a+d+b']); expect(to(1, 0, { i: 1, j: 2 })).toEqual(['pre:c', 'main:b+a', 'main:d'])
+    expect(to(1, 0, { i: 3, j: null, section: 'main' })).toEqual(['pre:c', 'main:b', 'main:d', 'main:a']); expect(to(1, null, { i: 0, j: null, section: 'pre' })).toEqual(['pre:a+b', 'pre:c', 'main:d'])
+    expect(to(0, 0, { i: 1, j: null, section: 'main' })).toEqual(['main:c', 'main:a+b', 'main:d']); expect(dropItem(p, 2, 0, { i: 3, j: null, section: 'main' })).toEqual(p); expect(dropItem(p, 1, 0, { i: 1, j: 0 })).toEqual(p)
   })
   it('podpowiada tylko ćwiczenia nierobione od trzech tygodni', () => {
     const { d, s } = past(0); d.sessions[s.id] = s; const day = 86400000

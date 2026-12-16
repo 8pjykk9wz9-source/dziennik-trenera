@@ -215,6 +215,18 @@ export function moveItem(p: Plan, i: number, j: number, dir: -1 | 1): Plan {
   const items = [...b.items];[items[j], items[j + dir]] = [items[j + dir]!, items[j]!]
   return withBlocks(p, p.blocks.map((x, q) => (q === i ? { ...x, items } : x)))
 }
+/** Cel przeciągania: j to miejsce w superserii i, a bez j osobny blok przed blokiem i. Numery sprzed przesunięcia. */
+export type Drop = { i: number; j: number } | { i: number; j: null; section: string }
+export function dropItem(p: Plan, i: number, j: number | null, to: Drop): Plan {
+  const src = p.blocks[i]
+  if (!src) return p
+  const moved = j === null ? src.items : src.items.slice(j, j + 1)
+  // Puste miejsce po przesuwanym ćwiczeniu trzyma numerację aż do wstawienia.
+  const blocks: Block<PlanItem | null>[] = p.blocks.map((b, q) => ({ ...b, items: b.items.map((t, r) => (q === i && (j === null || r === j) ? null : t)) }))
+  if (to.j === null) blocks.splice(to.i, 0, { ...src, section: to.section, items: moved })
+  else blocks[to.i]!.items.splice(to.j, 0, ...(to.i === i ? moved : moved.map(({ goal: _, ...t }) => t)))
+  return withBlocks(p, blocks.map((b) => ({ ...b, items: b.items.filter((t) => t !== null) })))
+}
 export const joinPrev = (p: Plan, i: number): Plan =>
   withBlocks(p, p.blocks.flatMap((b, q) => (q === i - 1 ? [{ ...b, items: [...b.items, ...p.blocks[i]!.items] }] : q === i ? [] : [b])))
 export function setSection(p: Plan, i: number, section: string): Plan {

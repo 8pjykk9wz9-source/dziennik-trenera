@@ -101,7 +101,21 @@ try {
   await btn('Wróć').click(); await page.locator('.row.big').click(); await btn('Zakończ').click(); await btn('Odrzuć trening').click(); await page.getByRole('button', { name: /Na pewno/ }).click(); await page.locator('.row:has(.av)').first().click()
   await btn('Ułóż trening').click(); await shot(page, '14-uloz'); await page.locator('.sheet .row').first().click(); await page.getByLabel('Opis').waitFor(); assert.equal(await page.getByLabel('Nazwa').inputValue(), '#37'); await shot(page, '15-plan')
   const order = async () => (await page.locator('main .it b').allInnerTexts()).join('|'), was = await order()
-  await btn('Niżej: Side lying hip IR').click(); assert.notEqual(await order(), was); await btn('Wyżej: Side lying hip IR').click(); assert.equal(await order(), was)
+  const drag = async (name, target, dy, n) => {
+    const g = btn(`Przesuń: ${name}`); await g.scrollIntoViewIfNeeded(); const a = await g.boundingBox(), x = a.x + a.width / 2; let y = a.y + a.height / 2
+    await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + 12, { steps: 3 })
+    // podąża za celem, gdy lista przewija się przy krawędzi
+    for (let i = 0, still = 0; i < 200 && still < 4; i++) {
+      const m = await page.locator('main').boundingBox(), b = await page.locator('main .it', { hasText: target }).boundingBox(), want = b.y + b.height + dy
+      y = Math.max(m.y + 4, Math.min(m.y + m.height - 4, want)); still = Math.abs(y - want) < 1 ? still + 1 : 0; await page.mouse.move(x, y); await page.waitForTimeout(30)
+    }
+    const text = await page.locator('.drop').getAttribute('data-text'); if (n) await shot(page, n); await page.mouse.up(); await page.waitForTimeout(80); assert.equal(await page.locator('.drop').count(), 0); return text
+  }
+  assert.equal(await drag('Side lying hip IR', 'SL chair iso', 16, '15b-przeciaganie'), 'Osobno'); assert.match(await order(), /^Stopy jak.*SL chair iso\|Side lying hip IR\|Push up/); await btn('Cofnij').click(); assert.equal(await order(), was)
+  assert.equal(await drag('Side lying hip IR', 'MB adductor squeeze', 3, null), 'W superserii B'); assert.match(await order(), /MB adductor squeeze\|Side lying hip IR\|SL chair iso/); await btn('Cofnij').click(); assert.equal(await order(), was)
+  assert.equal(await drag('superseria A, pre', 'SL chair iso', 16, null), 'Osobno'); assert.match(await order(), /^MB adductor.*SL chair iso\|Side lying hip IR\|Stopy jak/); await btn('Cofnij').click(); assert.equal(await order(), was)
+  await btn('Usuń: Push up drop and catch').click(); assert.doesNotMatch(await order(), /Push up drop/); await btn('Cofnij').click(); assert.equal(await order(), was)
+  await btn('Przesuń: Side lying hip IR').press('ArrowDown'); assert.notEqual(await order(), was); await btn('Przesuń: Side lying hip IR').press('ArrowUp'); assert.equal(await order(), was)
   await page.locator('.it .o', { hasText: 'Wyciskanie' }).click(); await page.getByLabel('Ciężar, kg').fill('80'); await page.getByLabel('Serie', { exact: true }).fill('3'); await page.getByLabel('Cel, pow.').fill('4'); await page.getByLabel('do (opcjonalnie)').first().fill('6'); await shot(page, '16-cwiczenie'); await btn('Gotowe').click()
   await page.locator('.it', { hasText: '4–6 pow. · 80 kg' }).waitFor()
   await page.locator('.it .o', { hasText: 'Lazy man curl' }).click(); await btn('Zamień na inne ćwiczenie').click(); await page.getByLabel('Szukaj ćwiczenia').fill('chin ups'); await page.getByRole('button', { name: /^Chin ups\b/ }).first().click(); assert.match(await order(), /Chin ups/); assert.doesNotMatch(await order(), /Lazy man/)

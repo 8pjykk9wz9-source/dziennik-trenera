@@ -57,6 +57,11 @@ nav button{flex:1;border-radius:11px;font-weight:600;font-size:15px;text-align:c
 .rail{display:flex;flex-direction:column;gap:14px}.rail>*{flex:none}
 .ar{width:44px;align-self:stretch;flex:none;text-align:center;font-size:20px;font-weight:650;border-radius:12px}.it .ar:last-child{margin-right:6px}
 .it .o>span:nth-child(2){flex:1}.it .o small{display:block}
+.plan{position:relative;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.grip{width:40px;align-self:stretch;flex:none;display:grid;place-items:center;touch-action:none;cursor:grab;-webkit-touch-callout:none;border-radius:12px}.grip i{width:12px;height:20px;background:radial-gradient(circle,var(--mut) 1.8px,transparent 2.2px) 0 0/6px 6.7px}
+.grip+.o{padding-left:0}.x{color:var(--mut);font-size:24px}
+.drag{position:relative;z-index:3;opacity:.92;pointer-events:none}.drag.it,.drag .it{box-shadow:0 6px 22px #0003}.drag .grip{cursor:grabbing}
+.drop{position:absolute;left:0;right:0;height:4px;margin-top:-2px;border-radius:4px;background:#0a84ff;pointer-events:none}.drop::after{content:attr(data-text);z-index:4;position:absolute;right:8px;top:50%;transform:translateY(-50%);background:#0066d6;color:#fff;font-size:13px;font-weight:650;border-radius:99px;padding:3px 10px;white-space:nowrap}
 .sup{display:flex;align-items:center;font-size:14px;font-weight:620;padding:0 6px 0 4px}.sup span{flex:1}.nm{max-width:112px}
 .two .save{min-width:0}.nil{width:60px;background:#ffffff70;color:#0b0b0c}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:16px}
