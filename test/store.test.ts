@@ -37,3 +37,13 @@ it('odrzuca obcy lub uszkodzony plik bez zmiany danych', async () => {
   expect(() => a.restore({ app: 'dziennik-trenera', version: 1, clients: [{ id: 'ok', updatedAt: 1 }, { zle: 1 }] })).toThrow()
   expect(a.data.clients).toEqual({})
 })
+it('dane z wersji sprzed chmury przechodzą bez zmian i czekają na wysłanie', async () => {
+  const name = fresh(), doc = { ...data().clients.k!, updatedAt: 5 }
+  await new Promise<void>((ok) => {
+    const r = indexedDB.open(name, 1)
+    r.onupgradeneeded = () => { for (const c of ['clients', 'exercises', 'plans', 'sessions']) r.result.createObjectStore(c, { keyPath: 'id' }) }
+    r.onsuccess = () => { const tx = r.result.transaction('clients', 'readwrite'); tx.objectStore('clients').put(doc); tx.oncomplete = () => { r.result.close(); ok() } }
+  })
+  const s = await Store.open(name)
+  expect(s.data.clients.k).toEqual(doc); expect(s.owner).toBeNull(); expect(s.pending()).toEqual([{ col: 'clients', base: 0, data: doc }])
+})

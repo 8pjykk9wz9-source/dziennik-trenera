@@ -113,7 +113,7 @@ export function logSet(s: Session, itemId: string, d: Draft, now: number, by = '
 export const editSet = (s: Session, itemId: string, setId: string, patch: Partial<SetRec>) =>
   mapItem(s, itemId, (t) => ({ ...t, sets: t.sets.map((x) => (x.id === setId ? { ...x, ...patch } : x)) }))
 export const removeSet = (s: Session, itemId: string, setId: string) =>
-  mapItem(s, itemId, (t) => ({ ...t, sets: t.sets.filter((x) => x.id !== setId) }))
+  mapItem({ ...s, gone: [...(s.gone ?? []), setId] }, itemId, (t) => ({ ...t, sets: t.sets.filter((x) => x.id !== setId) }))
 
 export function startSession(data: Data, clientId: string, plan: Plan | null, now: number): Session {
   const blocks = (plan?.blocks ?? []).map((b) => ({

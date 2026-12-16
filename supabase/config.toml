@@ -1,0 +1,15 @@
+project_id = "dziennik-trenera"
+
+[auth]
+site_url = "https://trener.nalimicie.com.pl"
+# Kont nie zakłada się samemu: trenera dodaje właściciel w panelu.
+enable_signup = false
+
+[auth.email]
+enable_signup = true
+otp_length = 6
+otp_expiry = 900
+
+[auth.email.template.magic_link]
+subject = "Kod do Dziennika trenera"
+content_path = "./supabase/templates/kod.html"

@@ -1,6 +1,7 @@
 import { render } from 'preact'
 import { useEffect, useReducer, useRef, useState } from 'preact/hooks'
 import { registerSW } from 'virtual:pwa-register'
+import { Account, cloudText, CloudStatus, resumeLogin, startSync } from './account'
 import { hue } from './cats'
 import { ExerciseList, openForm } from './exercises'
 import { alive, fmtSets, letters, setCount, side, startSession, uid } from './logic'
@@ -36,7 +37,7 @@ function Home() {
   const clients = alive(ui.store.data.clients).sort((a, b) => a.name.localeCompare(b.name, 'pl')), live = liveSessions()
   return (
     <>
-      <header><h1>Podopieczni</h1><button class="ic" aria-label="Kopia danych" onClick={() => ui.open(() => <BackupSheet />)}>⋯</button></header>
+      <header><h1>Podopieczni</h1><button class="ic" aria-label="Dane i konto" onClick={() => ui.open(() => <BackupSheet />)}>⋯</button></header>
       <main>
         {sw.update && !live.length && <button class="btn" onClick={() => applyUpdate(true)}>Jest nowa wersja. Włącz</button>}
         {!!live.length && <><h2>Trwa teraz</h2><div class="stk">{live.map((s) => <LiveRow key={s.id} id={s.id} />)}</div><h2>Wszyscy</h2></>}
@@ -49,7 +50,7 @@ function Home() {
             </button>) })}
           <button class="btn s" onClick={() => ui.open(() => <ClientSheet />)}>+ Dodaj podopiecznego</button>
         </div>
-        <p class="status">Dane są tylko na tym telefonie<br />Wersja {__APP_VERSION__}</p>
+        <CloudStatus />
       </main>
       <Tabs at="home" />
     </>
@@ -83,12 +84,13 @@ function BackupSheet() {
     try { const n = ui.store.restore(json); set(n ? `Wczytano pozycje: ${n}.` : 'Wszystko z tego pliku już tu jest.') } catch (e) { set((e as Error).message) }
   }
   return (
-    <Sheet title="Kopia danych">
-      <p class="mut">Dane są na razie tylko na tym telefonie. Zapisz kopię po treningu.</p>
+    <Sheet title="Dane i konto">
+      <p class="mut">{cloudText()}.{!ui.store.owner && ' Zapisz kopię po treningu.'}</p>
       <button class="btn" onClick={out}>Zapisz kopię do pliku</button>
       <button class="btn s" onClick={() => input.current?.click()}>Wczytaj z pliku</button>
       <input ref={input} type="file" accept=".json,application/json" hidden onChange={(e) => { void load(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
       {msg && <p role="status"><b>{msg}</b></p>}
+      <Account />
     </Sheet>
   )
 }
@@ -183,5 +185,6 @@ const root = document.getElementById('app')!
 Store.open().then((s) => {
   ui.store = s
   void navigator.storage?.persist?.()
+  startSync(); resumeLogin()
   render(<App />, root)
 }, () => render(<main><section class="empty"><h2>Ten telefon nie pozwala zapisać danych</h2><p>Nie zaczynaj treningu. Zamknij aplikację i otwórz ją ponownie z ikony, nie w karcie prywatnej.</p></section></main>, root))

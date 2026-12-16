@@ -1,12 +1,25 @@
+import type { PushResult, Remote } from './cloud'
 import { COLS, type Col, type Data, type Doc } from './types'
+
+/** Co chmura wie o dokumencie: numer wersji w chmurze i chwila zmiany, którą tam wysłaliśmy. */
+interface Mark { id: string; seq: number; at: number }
+type Entry = { col: Col; doc: Doc } | { col: 'sync'; doc: Mark | { id: '~owner'; user: string } }
+const STORES = [...COLS, 'sync'] as const
 
 const empty = (): Data => ({ clients: {}, exercises: {}, plans: {}, sessions: {} })
 export interface Backup extends Partial<Record<Col, Doc[]>> { app: 'dziennik-trenera'; version: 1 }
 
+/** Porównuje treść bez względu na kolejność pól, bo baza w chmurze zapisuje je po swojemu. */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false
+  const x = a as Record<string, unknown>, y = b as Record<string, unknown>
+  return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((k) => same(x[k], y[k]))
+}
 function openDb(name: string): Promise<IDBDatabase> {
   return new Promise((ok, no) => {
-    const r = indexedDB.open(name, 1)
-    r.onupgradeneeded = () => COLS.forEach((c) => r.result.createObjectStore(c, { keyPath: 'id' }))
+    const r = indexedDB.open(name, 2)
+    r.onupgradeneeded = () => STORES.forEach((c) => { if (!r.result.objectStoreNames.contains(c)) r.result.createObjectStore(c, { keyPath: 'id' }) })
     r.onsuccess = () => ok(r.result)
     r.onerror = () => no(r.error)
     r.onblocked = () => no(new Error('blocked'))
@@ -17,7 +30,10 @@ function openDb(name: string): Promise<IDBDatabase> {
 export class Store {
   data = empty()
   failed = false
-  private dirty = new Map<string, { col: Col; doc: Doc }>()
+  owner: string | null = null
+  cursor = 0
+  private marks = new Map<string, Mark>()
+  private dirty = new Map<string, Entry>()
   private listeners = new Set<() => void>()
   private retry: ReturnType<typeof setTimeout> | undefined
   private constructor(private name: string, private db: IDBDatabase) {}
@@ -29,6 +45,18 @@ export class Store {
       r.onsuccess = () => { for (const d of r.result as Doc[]) (s.data[c] as Record<string, Doc>)[d.id] = d; ok() }
       r.onerror = () => no(r.error)
     })))
+    await new Promise<void>((ok, no) => {
+      const r = s.db.transaction('sync').objectStore('sync').getAll()
+      r.onsuccess = () => {
+        for (const m of r.result as (Mark & { user?: string })[]) {
+          if (m.id === '~owner') s.owner = m.user!
+          else if (m.id === '~cursor') s.cursor = m.seq
+          else s.marks.set(m.id, m)
+        }
+        ok()
+      }
+      r.onerror = () => no(r.error)
+    })
     s.watchDb()
     return s
   }
@@ -43,19 +71,19 @@ export class Store {
     const d = this.data[col][id]
     if (d) this.putMany([[col, { ...d, deleted: true }]])
   }
-  private putMany(list: [Col, Doc][], keepTime = false) {
-    const batch = list.map(([col, d]) => {
+  private putMany(list: [Col, Doc][], keepTime = false, sync: Extract<Entry, { col: 'sync' }>[] = []) {
+    const batch: Entry[] = list.map(([col, d]) => {
       const old = this.data[col][d.id]
       const doc = keepTime ? d : { ...d, updatedAt: Math.max(Date.now(), (old?.updatedAt ?? 0) + 1) }
       ;(this.data[col] as Record<string, Doc>)[doc.id] = doc
-      const entry = { col, doc }
-      this.dirty.set(`${col}/${doc.id}`, entry)
-      return entry
+      return { col, doc }
     })
+    batch.push(...sync)
+    for (const b of batch) this.dirty.set(`${b.col}/${b.doc.id}`, b)
     this.write(batch)
     this.notify()
   }
-  private write(batch: { col: Col; doc: Doc }[]) {
+  private write(batch: Entry[]) {
     const fail = () => {
       this.failed = true
       clearTimeout(this.retry)
@@ -81,6 +109,50 @@ export class Store {
     this.write([...this.dirty.values()])
   }
   close() { this.db.close() }
+
+  /* ---- chmura ---- */
+  setOwner(user: string) { this.owner = user; this.putMany([], false, [{ col: 'sync', doc: { id: '~owner', user } }]) }
+  /** Dokumenty, których chmura jeszcze nie ma w tej wersji. */
+  pending(): { col: Col; base: number; data: Doc }[] {
+    return COLS.flatMap((col) => Object.values(this.data[col] as Record<string, Doc>).flatMap((data) => {
+      const m = this.marks.get(`${col}/${data.id}`)
+      return m?.at === data.updatedAt ? [] : [{ col, base: m?.seq ?? 0, data }]
+    }))
+  }
+  private mark(col: Col, id: string, seq: number, at: number): Extract<Entry, { col: 'sync' }> {
+    const doc = { id: `${col}/${id}`, seq, at }
+    this.marks.set(doc.id, doc)
+    return { col: 'sync', doc }
+  }
+  /** Przyjmuje wersje z chmury. Dane, znaczniki i miejsce odczytu trafiają do pamięci razem albo wcale. */
+  receive(list: Remote[], cursor: number, merge: (col: Col, a: Doc, b: Doc) => Doc) {
+    const docs: [Col, Doc][] = [], sync: Extract<Entry, { col: 'sync' }>[] = []
+    for (const r of list) {
+      const key = `${r.col}/${r.data.id}`, own = this.data[r.col][r.data.id] as Doc | undefined, m = this.marks.get(key)
+      if (m && m.seq >= r.seq) continue
+      if (!own || m?.at === own.updatedAt) docs.push([r.col, r.data])
+      else {
+        const both = merge(r.col, own, r.data)
+        docs.push([r.col, same(both, r.data) ? r.data : { ...both, updatedAt: Math.max(own.updatedAt, r.data.updatedAt) + 1 }])
+      }
+      sync.push(this.mark(r.col, r.data.id, r.seq, r.data.updatedAt))
+    }
+    if (cursor > this.cursor) { this.cursor = cursor; sync.push({ col: 'sync', doc: { id: '~cursor', seq: cursor, at: 0 } }) }
+    if (sync.length) this.putMany(docs, true, sync)
+  }
+  confirm(list: Extract<PushResult, { ok: true }>[]) {
+    if (list.length) this.putMany([], true, list.map((r) => this.mark(r.col, r.id, r.seq, r.at)))
+  }
+  /** Czyści telefon po wylogowaniu. Wywoływać tylko, gdy wszystko jest już w chmurze. */
+  async wipe() {
+    await new Promise<void>((ok, no) => {
+      const tx = this.db.transaction([...STORES], 'readwrite', { durability: 'strict' })
+      STORES.forEach((c) => tx.objectStore(c).clear())
+      tx.oncomplete = () => ok(); tx.onabort = () => no(tx.error)
+    })
+    this.data = empty(); this.marks.clear(); this.dirty.clear(); this.owner = null; this.cursor = 0
+    this.notify()
+  }
 
   backup(): Backup {
     const out: Backup = { app: 'dziennik-trenera', version: 1 }

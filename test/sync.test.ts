@@ -1,0 +1,95 @@
+import 'fake-indexeddb/auto'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { Cloud } from '../src/cloud'
+import { addExercise, finish, logSet, removeSet, startSession } from '../src/logic'
+import { Store } from '../src/store'
+import { mergeSessions, Sync } from '../src/sync'
+import type { Session } from '../src/types'
+import { CODE, cloud } from './chmura.mjs'
+import { data, ex } from './fixtures'
+
+let c: any, n = 0
+beforeAll(async () => { c = await cloud() }, 60000)
+afterAll(() => c.close())
+const memory = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) } }
+async function phone(email: string, name = `tel-${++n}`) {
+  const store = await Store.open(name), api = new Cloud(c.url, 'klucz', memory()), sync = new Sync(store, api)
+  await api.sendCode(email); const s = await api.verify(email, CODE); api.accept(s); if (!store.owner) store.setOwner(s.user)
+  return { store, api, sync, name }
+}
+const fresh = async () => { const email = `t${++n}@example.test`; c.users[email] = crypto.randomUUID(); await c.db.query('insert into auth.users values ($1,$2)', [c.users[email], email]); return email }
+const fill = (s: Store) => { const d = data(); for (const k of ['clients', 'exercises', 'plans'] as const) for (const x of Object.values(d[k])) s.put(k, x as never); const t = startSession(d, 'k', d.plans.p!, 0); s.put('sessions', t); return t.id }
+const add = (s: Store, id: string, weight: number, at = Date.now(), k = 0) => { const x = s.data.sessions[id]!; s.put('sessions', logSet(x, x.blocks[0]!.items[k]!.id, { weight, amount: 8, secs: 5 }, at)) }
+const weights = (s?: Session) => s!.blocks.flatMap((b) => b.items.flatMap((t) => t.sets.map((q) => q.weight))).sort()
+
+it('wysyła wszystko, a nowy telefon pobiera to samo', async () => {
+  const e = await fresh(), a = await phone(e), id = fill(a.store); add(a.store, id, 70)
+  for (let i = 0; i < 430; i++) a.store.put('exercises', ex(`x${i}`))
+  await a.sync.run(); expect(a.sync.status).toBe('ok'); expect(a.store.pending()).toEqual([])
+  const b = await phone(e); await b.sync.run()
+  expect(b.store.data).toEqual(JSON.parse(JSON.stringify(a.store.data))); expect(b.store.pending()).toEqual([])
+})
+it('bez internetu zapisuje dalej, a po powrocie dosyła, także po zamknięciu aplikacji', async () => {
+  const e = await fresh(), a = await phone(e), id = fill(a.store); await a.sync.run()
+  c.state.down = true; add(a.store, id, 70); add(a.store, id, 20, Date.now(), 1)
+  await a.sync.run(); expect(a.sync.status).toBe('offline'); expect(a.store.pending().length).toBe(1)
+  await vi.waitFor(() => expect(a.store.saved).toBe(true)); a.store.close(); c.state.down = false
+  const b = await Store.open(a.name), s = new Sync(b, a.api); expect(b.pending().length).toBe(1)
+  await s.run(); expect(s.status).toBe('ok'); expect(b.pending()).toEqual([])
+  expect(weights((await c.docs(e)).find((d: any) => d.col === 'sessions').data)).toEqual([20, 70])
+})
+it('dwa urządzenia zapisują ten sam trening: żadna seria nie ginie, a usunięta nie wraca', async () => {
+  const e = await fresh(), a = await phone(e), id = fill(a.store); add(a.store, id, 70); await a.sync.run()
+  const b = await phone(e); await b.sync.run()
+  add(a.store, id, 71); add(b.store, id, 20, Date.now(), 1)
+  const x = b.store.data.sessions[id]!, t = x.blocks[0]!.items[0]!; b.store.put('sessions', removeSet(x, t.id, t.sets[0]!.id))
+  for (const p of [a, b, a, b]) await p.sync.run()
+  expect(weights(a.store.data.sessions[id])).toEqual([20, 71]); expect(b.store.data.sessions[id]).toEqual(a.store.data.sessions[id])
+  expect([a.store.pending(), b.store.pending()]).toEqual([[], []])
+})
+it('zgubiona odpowiedź serwera nie dubluje i nie gubi serii', async () => {
+  const e = await fresh(), a = await phone(e), id = fill(a.store); await a.sync.run()
+  add(a.store, id, 70); c.state.loseReply = 1; await a.sync.run(); expect(a.sync.status).toBe('offline')
+  add(a.store, id, 71); await a.sync.run()
+  expect(weights(a.store.data.sessions[id])).toEqual([70, 71]); expect(a.store.pending()).toEqual([])
+  expect(weights((await c.docs(e)).find((d: any) => d.col === 'sessions').data)).toEqual([70, 71])
+})
+it('seria zapisana w trakcie wysyłania też trafia do chmury', async () => {
+  const e = await fresh(), a = await phone(e), id = fill(a.store), run = a.sync.run()
+  add(a.store, id, 70); void a.sync.run(); await run; expect(a.store.pending()).toEqual([])
+  expect(weights((await c.docs(e)).find((d: any) => d.col === 'sessions').data)).toEqual([70])
+})
+it('wygasła sesja odnawia się sama, a unieważniona prosi o logowanie i nie kasuje danych', async () => {
+  const e = await fresh(), a = await phone(e), id = fill(a.store); await a.sync.run()
+  c.expire(); add(a.store, id, 70); await a.sync.run(); expect(a.sync.status).toBe('ok')
+  c.revoke(); add(a.store, id, 71); await a.sync.run(); expect(a.sync.status).toBe('login')
+  expect(weights(a.store.data.sessions[id])).toEqual([70, 71]); expect(a.store.pending().length).toBe(1)
+  a.api.accept(await a.api.verify(e, CODE)); await a.sync.run(); expect(a.store.pending()).toEqual([])
+})
+it('nie miesza danych dwóch kont i czyści telefon dopiero po wylogowaniu', async () => {
+  const a = await phone(await fresh()), other = await fresh(); fill(a.store); await a.sync.run()
+  a.api.accept(await a.api.verify(other, CODE)); a.store.put('clients', { id: 'q', updatedAt: 0, name: 'Q', hue: 0, note: '' })
+  await a.sync.run(); expect(a.sync.status).toBe('login'); expect(await c.docs(other)).toEqual([])
+  await a.store.wipe(); a.store.close(); const b = await Store.open(a.name)
+  expect(b.data).toEqual({ clients: {}, exercises: {}, plans: {}, sessions: {} }); expect([b.owner, b.cursor]).toEqual([null, 0])
+})
+it('baza nie pokazuje cudzych danych ani niezalogowanym', async () => {
+  const mine = await fresh(), alien = await fresh(), a = await phone(mine); fill(a.store); await a.sync.run()
+  const sub = c.users[alien], q = (s: string | null, sql: string, args: unknown[] = []) => c.as(s, (tx: any) => tx.query(sql, args))
+  expect((await q(sub, 'select * from public.docs')).rows).toEqual([]); expect((await q(sub, 'select public.pull(0, 500) r')).rows[0].r).toEqual([])
+  expect((await q(sub, `update public.docs set data = '{}'`)).affectedRows).toBe(0)
+  await expect(q(sub, `insert into public.docs (user_id, col, id, data, seq) values ($1, 'clients', 'z', '{}', 1)`, [c.users[mine]])).rejects.toThrow(/row-level security/)
+  await expect(q(sub, 'delete from public.docs')).rejects.toThrow(/permission denied/)
+  for (const s of ['select * from public.docs', 'select public.pull(0, 1)', `select public.push('[]')`]) await expect(q(null, s)).rejects.toThrow(/permission denied/)
+})
+it('łączy treningi: cofnięte usunięcie zostaje, ćwiczenie z drugiego urządzenia dochodzi, zakończenie się utrzymuje', () => {
+  const d = data(), s = { ...startSession(d, 'k', d.plans.p!, 0), updatedAt: 1 }, t = s.blocks[0]!.items[0]!.id
+  const one = { ...logSet(s, t, { weight: 70, amount: 8, secs: 5 }, 1), updatedAt: 2 }, set = one.blocks[0]!.items[0]!.sets[0]!.id
+  const undone = { ...removeSet(one, t, set), blocks: one.blocks, updatedAt: 4 }
+  expect(weights(mergeSessions(undone, one))).toEqual([70])
+  const more = addExercise(one, ex('nowe'), false), item = more.blocks.at(-1)!.items[0]!.id
+  const late = { ...logSet(more, item, { weight: 5, amount: 3, secs: 5 }, 2), updatedAt: 3 }
+  for (const m of [mergeSessions({ ...finish(one, 99), updatedAt: 9 }, late), mergeSessions({ ...finish(one, 99), updatedAt: 2 }, late)]) {
+    expect(weights(m)).toEqual([5, 70]); expect([m.endedAt, m.cur]).toEqual([99, null])
+  }
+})

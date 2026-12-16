@@ -22,6 +22,8 @@ export interface SessionItem extends PlanItem { id: string; ex: ExConfig; sets: 
 export interface Session extends Doc {
   clientId: string; planId: string; name: string; title: string
   startedAt: number; endedAt: number; blocks: Block<SessionItem>[]
+  /** Usunięte serie: bez tego wróciłyby przy łączeniu z wersją z innego urządzenia. */
+  gone?: string[]
   cur: string | null
   rest: { end: number; len: number } | null
   /** stop: chwila pauzy. Po wznowieniu start przesuwa się o długość pauzy. */
