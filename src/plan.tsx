@@ -1,0 +1,128 @@
+import { useState } from 'preact/hooks'
+import { hue } from './cats'
+import { ExerciseList, openForm } from './exercises'
+import { addToPlan, editBlock, editItem, fmtGoal, fmtSets, history, joinPrev, lastSets, letters, moveBlock, moveItem, newPlan, removeItem, setSection, splitItem, stale, startSession, unitOf } from './logic'
+import type { Exercise, Plan, Range, Session } from './types'
+import { Chips, Danger, H, isWide, Sheet, ui, when } from './ui'
+
+const plan = (id: string) => ui.store.data.plans[id]!
+const put = (p: Plan) => ui.store.put('plans', p)
+export const start = (client: string, p: Plan | null) => {
+  const s = startSession(ui.store.data, client, p, Date.now()); ui.store.put('sessions', s); ui.go({ v: 'work', id: s.id })
+}
+export function NewPlanSheet({ client }: { client: string }) {
+  const make = (from: Plan | Session | null) => { const p = newPlan(ui.store.data, client, from); put(p); ui.go({ v: 'plan', id: p.id, client }) }
+  const done = history(ui.store.data, client).slice(0, 6), plans = Object.values(ui.store.data.plans).filter((p) => !p.deleted && !p.clientId).sort((a, b) => b.order - a.order)
+  const row = (x: Plan | Session, note: string) => <button class="row sm" key={x.id} onClick={() => make(x)}><span class="lt grey">{x.name.slice(0, 4)}</span><span><b>{x.title || x.name}</b><small>{note}</small></span><span class="go">›</span></button>
+  return (
+    <Sheet title="Ułóż trening">
+      <button class="btn" onClick={() => make(null)}>Od zera</button>
+      {!!done.length && <div class="stk"><span class="lab">Na podstawie ostatnich treningów</span>{done.map((s) => row(s, when(s.startedAt, s.approx)))}</div>}
+      {!!plans.length && <div class="stk"><span class="lab">Na podstawie planu</span>{plans.map((p) => row(p, `Ćwiczenia: ${p.blocks.reduce((a, b) => a + b.items.length, 0)}`))}</div>}
+    </Sheet>
+  )
+}
+
+export function PlanView({ id, client }: { id: string; client: string }) {
+  const p = plan(id), lt = letters(p), n = p.blocks.length
+  const back = () => { if (!plan(id).blocks.length) ui.store.remove('plans', id); ui.go({ v: 'client', id: client }) }
+  const add = (e: Exercise) => { put(addToPlan(plan(id), e)); ui.close() }
+  const openAdd = () => ui.open(() => <Sheet title="Dodaj ćwiczenie"><ExerciseList onPick={add} onNew={(e) => openForm(e, true, add)} extra={(e) => fmtSets(lastSets(ui.store.data, client, e.id, e), e)} /></Sheet>)
+  const arrows = (what: string, go: (dir: -1 | 1) => void, first: boolean, last: boolean) => <>
+    <button class="ar" aria-label={`Wyżej: ${what}`} disabled={first} onClick={() => go(-1)}>↑</button>
+    <button class="ar" aria-label={`Niżej: ${what}`} disabled={last} onClick={() => go(1)}>↓</button>
+  </>
+  return (
+    <>
+      <header><button class="ic" onClick={back} aria-label="Wróć">‹</button><h1 class="mid">{ui.store.data.clients[client]?.name}: plan</h1></header>
+      <main class="client">
+        <section class="stk">
+          <div class="two"><label class="nm"><span class="lab">Nazwa</span><input maxLength={12} value={p.name} onInput={(e) => put({ ...plan(id), name: e.currentTarget.value })} /></label>
+            <label><span class="lab">Opis</span><input maxLength={60} placeholder="np. Klatka, łapy" value={p.title} onInput={(e) => put({ ...plan(id), title: e.currentTarget.value })} /></label></div>
+          {!p.clientId && <p class="mut">Ten plan jest wspólny. Zmiana będzie widoczna u wszystkich podopiecznych.</p>}
+          {!n && <section class="empty"><h2>Dodaj pierwsze ćwiczenie</h2><p>Serie, powtórzenia i ciężar ustawisz po stuknięciu w ćwiczenie.</p></section>}
+          {p.blocks.map((b, i) => (
+            <section class="blk" key={b.items[0]!.exId + i}>
+              <div class="bh"><b>{b.section !== p.blocks[i - 1]?.section ? b.section : ''}</b><span>{b.sets.min === b.sets.max ? b.sets.max : `${b.sets.min}–${b.sets.max}`} ×{b.rest ? ` · przerwa ${b.rest} s` : ''}</span></div>
+              {b.items.length > 1 && <div class="sup"><span>Superseria {lt[i]}</span>{arrows(`superseria ${lt[i]}`, (d) => put(moveBlock(plan(id), i, d)), i === 0, i === n - 1)}</div>}
+              {b.items.map((t, j) => { const e = ui.store.data.exercises[t.exId]; if (!e) return null
+                const prev = fmtSets(lastSets(ui.store.data, client, e.id, e), e)
+                return (
+                  <div class="it" key={t.exId + j}>
+                    <button class="o" onClick={() => ui.open(() => <ItemEdit id={id} client={client} i={i} j={j} />)}>
+                      <span class="lt c" style={H(hue(e.cat))}>{lt[i]}{j + 1}</span>
+                      <span><b>{e.name}</b><small>{[t.amount || t.load ? fmtGoal(t, e) : '', t.note].filter(Boolean).join(' · ') || 'Bez celu'}{prev && ` · ostatnio ${prev}`}</small></span>
+                    </button>
+                    {arrows(e.name, (d) => put(moveItem(plan(id), i, j, d)), i === 0 && j === 0 && b.items.length === 1, i === n - 1 && j === b.items.length - 1 && b.items.length === 1)}
+                  </div>) })}
+            </section>
+          ))}
+        </section>
+        <div class="rail">
+          <Hints id={id} client={client} />
+          <Danger label="Usuń plan" onConfirm={() => { ui.store.remove('plans', id); ui.go({ v: 'client', id: client }) }} />
+          {isWide() && <p class="mut">Zmiany zapisują się same.</p>}
+        </div>
+      </main>
+      <footer><div class="two"><button class="btn s" onClick={openAdd}>+ Ćwiczenie</button><button class="btn" disabled={!n} onClick={() => start(client, plan(id))}>Zacznij trening</button></div></footer>
+    </>
+  )
+}
+
+const HINTS = 'dziennik-podpowiedzi'
+const hintsOn = () => { try { return localStorage.getItem(HINTS) !== 'nie' } catch { return true } }
+function Hints({ id, client }: { id: string; client: string }) {
+  const [on, set] = useState(hintsOn), p = plan(id)
+  const list = stale(ui.store.data, client, Date.now(), p.blocks.flatMap((b) => b.items.map((t) => t.exId)))
+  if (!list.length) return null
+  const flip = (v: boolean) => { set(v); try { localStorage.setItem(HINTS, v ? 'tak' : 'nie') } catch { /* tylko wygoda */ } }
+  if (!on) return <button class="btn s" onClick={() => flip(true)}>Pokaż dawno nierobione</button>
+  return (
+    <section class="stk">
+      <div class="bar"><h2>Dawno nierobione</h2><button class="chip" onClick={() => flip(false)}>Ukryj</button></div>
+      {list.map((x) => (
+        <button class="row sm" key={x.e.id} aria-label={`Dodaj: ${x.e.name}`} onClick={() => put(addToPlan(plan(id), x.e))}>
+          <span class="dot c" style={H(hue(x.e.cat))} /><span><b>{x.e.name}</b><small>{x.days} dni temu{x.sets.length ? ` · ${fmtSets(x.sets, x.ex)}` : ''}</small></span><span class="go">+</span>
+        </button>))}
+    </section>
+  )
+}
+
+const num = (v: string) => { const n = Number(v.trim().replace(',', '.')); return v.trim() && n >= 0 && n < 10000 ? n : null }
+function Num({ label, value, onValue }: { label: string; value: number | undefined; onValue: (n: number | null) => void }) {
+  const [text, set] = useState(value === undefined ? '' : String(value).replace('.', ','))
+  return <label><span class="lab">{label}</span><input inputMode="decimal" value={text} onInput={(e) => { set(e.currentTarget.value); onValue(num(e.currentTarget.value)) }} /></label>
+}
+/** Zakres „od–do”. Samo „od” oznacza jedną wartość. */
+function RangeFields({ label, value, onValue }: { label: string; value: Range | null; onValue: (r: Range | null) => void }) {
+  const [lo, setLo] = useState<number | null>(value?.min ?? null), [hi, setHi] = useState<number | null>(value && value.max !== value.min ? value.max : null)
+  const up = (a: number | null, b: number | null) => onValue(a === null && b === null ? null : { min: Math.min(a ?? b!, b ?? a!), max: Math.max(a ?? b!, b ?? a!) })
+  return <div class="two"><Num label={label} value={lo ?? undefined} onValue={(n) => { setLo(n); up(n, hi) }} /><Num label="do (opcjonalnie)" value={hi ?? undefined} onValue={(n) => { setHi(n); up(lo, n) }} /></div>
+}
+function ItemEdit({ id, client, i, j }: { id: string; client: string; i: number; j: number }) {
+  const p = plan(id), b = p.blocks[i], t = b?.items[j], e = t && ui.store.data.exercises[t.exId]
+  if (!b || !t || !e) return <Sheet title="Ćwiczenie usunięte">{null}</Sheet>
+  const item = (x: Parameters<typeof editItem>[3]) => put(editItem(plan(id), i, j, x)), multi = b.items.length > 1
+  const act = (next: Plan, text?: string) => { const before = plan(id); put(next); ui.close(); if (text) ui.say(text, () => put({ ...plan(id), blocks: before.blocks })) }
+  const swap = (n: Exercise) => act(editItem(plan(id), i, j, { exId: n.id, load: null, note: '', ...(n.measure !== e.measure && { amount: null, secs: undefined }) }), 'Zamieniono ćwiczenie')
+  const openSwap = () => ui.open(() => <Sheet title="Zamień na"><ExerciseList onPick={swap} onNew={(x) => openForm(x, true, swap)} extra={(x) => fmtSets(lastSets(ui.store.data, client, x.id, x), x)} /></Sheet>)
+  return (
+    <Sheet title={e.name}>
+      <div class="two">
+        <Num label="Serie" value={b.sets.max} onValue={(n) => { if (n && Number.isInteger(n) && n <= 20) put(editBlock(plan(id), i, { sets: { min: n, max: n } })) }} />
+        <Num label="Przerwa, s" value={b.rest} onValue={(n) => put(editBlock(plan(id), i, { rest: n ?? 0 }))} />
+      </div>
+      {multi && <p class="mut">Serie i przerwa dotyczą całej superserii.</p>}
+      <RangeFields label={`Cel, ${unitOf(e)}`} value={t.amount} onValue={(amount) => item({ amount })} />
+      {e.measure === 'repsTime' && <Num label="Czas powtórzenia, s" value={t.secs} onValue={(n) => item({ secs: n ?? undefined })} />}
+      {e.weight !== 'none' && <RangeFields label={`Ciężar, ${e.unit}${e.weight === 'perHand' ? ' na rękę' : ''}`} value={t.load} onValue={(load) => item({ load })} />}
+      <label><span class="lab">Uwaga</span><input maxLength={120} placeholder="np. tempo, pauza, guma" value={t.note} onInput={(x) => item({ note: x.currentTarget.value })} /></label>
+      <div><span class="lab">Część treningu</span><Chips options={[['pre', 'pre'], ['main', 'main']]} value={b.section} onPick={(s) => { if (s !== b.section) act(setSection(plan(id), i, s)) }} /></div>
+      <button class="btn" onClick={() => ui.close()}>Gotowe</button>
+      <button class="btn s" onClick={openSwap}>Zamień na inne ćwiczenie</button>
+      {multi ? <button class="btn s" onClick={() => act(splitItem(plan(id), i, j))}>Wyjmij z superserii</button>
+        : i > 0 && <button class="btn s" onClick={() => act(joinPrev(plan(id), i))}>Połącz z poprzednim w superserię</button>}
+      <button class="btn d" onClick={() => act(removeItem(plan(id), i, j), 'Usunięto ćwiczenie')}>Usuń z planu</button>
+    </Sheet>
+  )
+}

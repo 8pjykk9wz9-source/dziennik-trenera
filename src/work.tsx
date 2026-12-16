@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { hue } from './cats'
 import { ExerciseList, openForm } from './exercises'
-import { addExercise, alive, editSet, finish, fmtGoal, fmtSets, fmtWeight, goalOf, hasTimer, lastSets, letters, locate, logSet, nf, range, removeSet, setComment, setCount, side, skipRest, suggest, swapExercise, toggleWatch, unitOf, watchMs, type Draft } from './logic'
+import { addExercise, alive, editSet, finish, fmtGoal, fmtSets, fmtWeight, goalOf, hasTimer, lastSets, letters, locate, logSet, nf, range, removeSet, setComment, setCount, side, skipRest, suggest, swapExercise, toggleWatch, unitOf, watchMs, whyText, type Draft } from './logic'
 import { beep, keepAwake, unlockSound } from './sound'
 import type { Exercise, Session, SessionItem, SetRec } from './types'
 import { Chips, Danger, H, Hold, mmss, Sheet, ui, useNow } from './ui'
@@ -19,17 +19,20 @@ const setDraft = (t: SessionItem, p: Partial<Draft>) => { drafts.set(dkey(t), { 
 let lastLog = 0
 // Po zapisie karty się przesuwają. Drugie z dwóch szybkich stuknięć trafiłoby w inny przycisk, więc je pomijamy.
 addEventListener('click', (e) => { if (Date.now() - lastLog < 500) { e.stopPropagation(); e.preventDefault() } }, true)
-function log(sid: string, itemId: string) {
+function log(sid: string, itemId: string, zero = false) {
   const now = Date.now()
   const before = session(sid), at = locate(before, itemId)
   if (!at) return
   lastLog = now
   unlockSound()
   const d = draftOf(before, at.t)
-  if (before.watch?.item === itemId) d.amount = Math.max(1, Math.round(watchMs(before.watch, now) / 1000))
+  if (zero) { d.amount = 0; delete d.rir }
+  else if (before.watch?.item === itemId) d.amount = Math.max(1, Math.round(watchMs(before.watch, now) / 1000))
   save(logSet(before, itemId, d, now))
   const set = locate(session(sid), itemId)!.t.sets.at(-1)!
-  ui.say(`Zapisano: ${fmtSets([set], at.t.ex)}`, () => save({ ...removeSet(session(sid), itemId, set.id), cur: before.cur, rest: before.rest }))
+  const undo = () => save({ ...removeSet(session(sid), itemId, set.id), cur: before.cur, rest: before.rest })
+  if (set.amount === 0) ui.open(() => <WhySheet id={sid} item={itemId} set={set.id} undo={undo} />)
+  else ui.say(`Zapisano: ${fmtSets([set], at.t.ex)}`, undo)
 }
 
 export function Work({ id }: { id: string }) {
@@ -80,7 +83,7 @@ function Line({ s, t, goal, label }: ItemProps) {
     <div class={`it${done ? ' ok' : ''}`}>
       <button class="o" onClick={() => save({ ...s, cur: t.id, watch: null })}>
         <span class="lt c" style={H(hue(t.ex.cat))}>{label}</span>
-        <span><b>{t.ex.name}</b><small>{t.sets.length ? fmtSets(t.sets, t.ex) : `${fmtSets([{ ...d, id: '', at: 0, by: '' }], t.ex)}${side(t.ex)}`}{t.note && ` · ${t.note}`}{t.comment && ` · „${t.comment}”`}</small></span>
+        <span><b>{t.ex.name}</b><small>{t.sets.length ? fmtSets(t.sets, t.ex) : `${fmtSets([{ ...d, id: '', at: 0, by: '' }], t.ex)}${side(t.ex)}`}{t.note && ` · ${t.note}`}{whyText(t) && ` · 0: ${whyText(t)}`}{t.comment && ` · „${t.comment}”`}</small></span>
       </button>
       <button class="q num" aria-label={`Zapisz serię: ${t.ex.name}`} onClick={() => log(s.id, t.id)}><i>{done ? (t.sets.length ? '✓' : '–') : `${t.sets.length}/${goal}`}</i></button>
     </div>
@@ -92,12 +95,12 @@ function Now({ s, t, goal, label }: ItemProps) {
   const bump = (f: 'weight' | 'amount' | 'secs', dir: number) => {
     const step = f === 'weight' ? e.step : f === 'amount' && e.measure === 'time' ? 5 : 1
     const now = draftOf(session(s.id), t)
-    setDraft(t, { [f]: Math.max(f === 'weight' ? 0 : 1, Math.round(((now[f] ?? 0) + dir * step) * 100) / 100) })
+    setDraft(t, { [f]: Math.max(f === 'secs' ? 1 : 0, Math.round(((now[f] ?? 0) + dir * step) * 100) / 100) })
   }
   const step = (f: 'weight' | 'amount' | 'secs', value: string, unit: string, name: string) => (
     <div class="stp num">
       <Hold label={`${name}: mniej`} text="−" onStep={() => bump(f, -1)} />
-      <button class="v" aria-label={`${name}: wybierz`} onClick={() => ui.open(() => <Pick title={name} unit={unit} value={d[f] ?? null} step={f === 'weight' ? e.step : f === 'amount' && e.measure === 'time' ? 5 : 1} zero={f === 'weight'}
+      <button class="v" aria-label={`${name}: wybierz`} onClick={() => ui.open(() => <Pick title={name} unit={unit} value={d[f] ?? null} step={f === 'weight' ? e.step : f === 'amount' && e.measure === 'time' ? 5 : 1} zero={f !== 'secs'}
         used={f === 'weight' ? [...prev, ...t.sets].flatMap((x) => x.weight ?? []) : []} onPick={(v) => { setDraft(t, { [f]: v }); ui.close() }} />)}>{value}<small>{unit}</small></button>
       <Hold label={`${name}: więcej`} text="+" onStep={() => bump(f, 1)} />
     </div>
@@ -112,7 +115,9 @@ function Now({ s, t, goal, label }: ItemProps) {
       {e.measure === 'repsTime' && step('secs', nf(d.secs), 's każde', 'Czas powtórzenia')}
       {hasTimer(e) && !watching && <button class="last mid" onClick={() => { unlockSound(); save({ ...s, watch: { item: t.id, at: Date.now() } }) }}>Włącz stoper</button>}
       {e.rir && <div class="rir"><span>RIR</span>{[0, 1, 2, 3, 4].map((r) => <button key={r} aria-pressed={d.rir === r} onClick={() => setDraft(t, { rir: d.rir === r ? undefined : r })}>{r}</button>)}</div>}
-      <button class="save" onClick={() => log(s.id, t.id)}>Zapisz serię {t.sets.length + 1}{t.sets.length < goal ? ` z ${goal}` : ''}</button>
+      <div class="two"><button class="save" onClick={() => log(s.id, t.id)}>Zapisz serię {t.sets.length + 1}{t.sets.length < goal ? ` z ${goal}` : ''}</button>
+        <button class="save nil fit" aria-label="Seria niewykonana, zapisz 0" onClick={() => log(s.id, t.id, true)}>0</button></div>
+      {whyText(t) && <p class="last">0 {unitOf(e)}: {whyText(t)}</p>}
       {!!t.sets.length && <div class="sets num">{t.sets.map((x, n) => (
         <button key={x.id} aria-label={`Popraw serię ${n + 1}`} onClick={() => ui.open(() => <SetSheet id={s.id} item={t.id} set={x.id} n={n + 1} />)}>{chip(x, t)}</button>
       ))}</div>}
@@ -171,13 +176,36 @@ function Pick({ title, unit, value, step, zero, used, onPick }: { title: string;
     </Sheet>
   )
 }
+const REASONS = ['Ból lub kontuzja', 'Złe samopoczucie', 'Zła technika', 'Za duży ciężar', 'Niewygodne ćwiczenie', 'Brak czasu']
+function Why({ value, onValue }: { value: string; onValue: (v: string) => void }) {
+  const parts = value.split(', ').filter(Boolean)
+  return (
+    <>
+      <div class="chips w">{REASONS.map((r) => <button class="chip" key={r} aria-pressed={parts.includes(r)} onClick={() => onValue((parts.includes(r) ? parts.filter((x) => x !== r) : [...parts, r]).join(', '))}>{r}</button>)}</div>
+      <label><span class="lab">Powód, własnymi słowami</span><textarea rows={2} value={value} onInput={(e) => onValue(e.currentTarget.value)} /></label>
+    </>
+  )
+}
+function WhySheet({ id, item, set, undo }: { id: string; item: string; set: string; undo: () => void }) {
+  const at = locate(session(id), item), x = at?.t.sets.find((q) => q.id === set)
+  if (!at || !x) return <Sheet title="Seria usunięta">{null}</Sheet>
+  return (
+    <Sheet title={`Dlaczego 0 ${unitOf(at.t.ex)}?`}>
+      <p class="mut">Seria jest już zapisana. Powód możesz pominąć.</p>
+      <Why value={x.why ?? ''} onValue={(why) => save(editSet(session(id), item, set, { why }))} />
+      <button class="btn" onClick={() => ui.close()}>Gotowe</button>
+      {at.t.sets.length < goalOf(at.b, at.t) && <button class="btn s" onClick={() => { save(skipRest(session(id), item)); ui.close() }}>Nie rób więcej serii tego ćwiczenia</button>}
+      <button class="btn s" onClick={() => { undo(); ui.close() }}>Cofnij zapis</button>
+    </Sheet>
+  )
+}
 export function SetSheet({ id, item, set, n }: { id: string; item: string; set: string; n: number }) {
   const t = locate(session(id), item)?.t, x = t?.sets.find((q) => q.id === set)
   if (!t || !x) return <Sheet title="Seria usunięta">{null}</Sheet>
   const patch = (p: Partial<SetRec>) => save(editSet(session(id), item, set, p)), e = t.ex
   const self = () => ui.open(() => <SetSheet id={id} item={item} set={set} n={n} />)
   const field = (f: 'weight' | 'amount' | 'secs', label: string, unit: string, text: string) => (
-    <button class="btn s" onClick={() => ui.open(() => <Pick title={label} unit={unit} value={x[f] ?? null} step={f === 'weight' ? e.step : 1} zero={f === 'weight'} used={[]} onPick={(v) => { patch({ [f]: v }); self() }} />)}>{text}</button>
+    <button class="btn s" onClick={() => ui.open(() => <Pick title={label} unit={unit} value={x[f] ?? null} step={f === 'weight' ? e.step : 1} zero={f !== 'secs'} used={[]} onPick={(v) => { patch({ [f]: v }); self() }} />)}>{text}</button>
   )
   return (
     <Sheet title={`Popraw serię ${n}`}>
@@ -186,6 +214,7 @@ export function SetSheet({ id, item, set, n }: { id: string; item: string; set: 
         {field('amount', 'Ile', unitOf(e), `${nf(x.amount)} ${unitOf(e)}`)}
         {e.measure === 'repsTime' && field('secs', 'Czas', 's', `${nf(x.secs ?? 0)} s`)}
       </div>
+      {x.amount === 0 && <Why value={x.why ?? ''} onValue={(why) => patch({ why })} />}
       <div><span class="lab">RIR</span><Chips options={[[-1, 'brak'], [0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4']]} value={x.rir ?? -1} onPick={(r) => patch({ rir: r < 0 ? undefined : r })} /></div>
       <button class="btn" onClick={() => ui.close()}>Gotowe</button>
       <button class="btn d" onClick={() => { const before = session(id); save(removeSet(before, item, set)); ui.close(); ui.say('Usunięto serię', () => { const now = session(id); save({ ...now, blocks: before.blocks }) }) }}>Usuń serię</button>

@@ -2,7 +2,7 @@ import type { ComponentChildren, VNode } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Store } from './store'
 
-export type View = { v: 'home' } | { v: 'lib' } | { v: 'client'; id: string } | { v: 'work'; id: string } | { v: 'sess'; id: string }
+export type View = { v: 'home' } | { v: 'lib' } | { v: 'client'; id: string } | { v: 'work'; id: string } | { v: 'sess'; id: string } | { v: 'plan'; id: string; client: string }
 interface Toast { text: string; undo?: () => void }
 
 /** Widok na komputer. Warunek wysokości wyklucza telefon obrócony poziomo. */
@@ -41,6 +41,8 @@ window.history.replaceState(ui.view, '')
 addEventListener('popstate', (e) => { ui.view = (e.state as View | null) ?? { v: 'home' }; ui.sheet = null; ui.toast = null; ui.notify() })
 
 export const date = (t: number) => new Date(t).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' })
+/** Data treningu. „ok.” przy treningach z notatek, których dokładnej daty nie znamy. */
+export const when = (t: number, approx?: boolean) => `${approx ? 'ok. ' : ''}${date(t)}`
 export const Avatar = ({ name, h }: { name: string; h: number }) => <span class="av c" style={H(h)}>{name.trim()[0] ?? '?'}</span>
 export function useNow(ms = 500) {
   const [now, set] = useState(Date.now())

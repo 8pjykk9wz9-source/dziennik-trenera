@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addExercise, editSet, finish, findExercises, fmtSets, hasTimer, lastSets, locate, logSet, progress, removeSet, startSession, skipRest, suggest, swapExercise, toggleWatch, trendOf, watchMs } from '../src/logic'
+import { addToPlan, joinPrev, moveItem, newPlan, setSection, stale, whyText, sessionText, addExercise, editSet, finish, findExercises, fmtSets, hasTimer, lastSets, locate, logSet, progress, removeSet, startSession, skipRest, suggest, swapExercise, toggleWatch, trendOf, watchMs } from '../src/logic'
 import type { Session } from '../src/types'
 import { catList, catName, hue, moveCat, toCat } from '../src/cats'
 import { data, ex } from './fixtures'
@@ -155,5 +155,41 @@ describe('progres', () => {
     const list = [at(300, 75), at(100, 90), at(200, 70)]
     const p = progress(list, 150); expect(p.length).toBe(1); expect([p[0]!.first.best.weight, p[0]!.last.best.weight, p[0]!.trend]).toEqual([70, 75, 'up'])
     expect(progress(list, 0)[0]!.trend).toBe('down'); expect(progress([at(1, 100, 'lbs'), at(2, 50)], 0)[0]!.trend).toBe('new'); expect(progress(list, 999)).toEqual([])
+  })
+})
+
+describe('seria na 0', () => {
+  it('nie psuje podpowiedzi ani progresu, a powód trafia do tekstu', () => {
+    let s = startSession(data(), 'k', data().plans.p!, 0); const id = items(s)[0]!.id
+    s = log(log(s, id, 70, 8), id, 80, 0); s = editSet(s, id, items(s)[0]!.sets[1]!.id, { why: 'Ból lub kontuzja' })
+    expect(whyText(items(s)[0]!)).toBe('Ból lub kontuzja'); expect(suggest({ ...items(s)[0]!, amount: null }, []).amount).toBe(8)
+    const end = finish(s, 5); expect(items(end)[0]!.sets.length).toBe(2); expect(sessionText(end)).toContain('0 pow.: Ból lub kontuzja')
+    expect(progress([end], 0)[0]!.last.best.weight).toBe(70)
+    expect(progress([finish(log(startSession(data(), 'k', data().plans.p!, 0), 'brak', 1, 0), 5)], 0)).toEqual([])
+  })
+})
+describe('układanie treningu', () => {
+  const ids = (p: { blocks: { section: string; items: { exId: string }[] }[] }) => p.blocks.map((b) => `${b.section}:${b.items.map((t) => t.exId).join('+')}`)
+  const past = (t: number) => { const d = data(); let s = startSession(d, 'k', d.plans.p!, t); const [a, b] = items(s).map((x) => x.id) as [string, string]; s = log(log(log(s, a, 70, 8), a, 72.5, 7), b, 20, 6); return { d, s: { ...finish(s, t + 5), name: '#7' } } }
+  it('bierze ćwiczenia z ostatniego treningu, a nie rusza jego wyników', () => {
+    const { d, s } = past(0); d.sessions[s.id] = s; const copy = JSON.stringify(s), p = newPlan(d, 'k', s)
+    expect(p.name).toBe('#8'); expect(p.clientId).toBe('k'); expect(ids(p)).toEqual(['main:a+b']); expect(p.blocks[0]!.items[0]).toEqual({ exId: 'a', amount: { min: 8, max: 12 }, load: { min: 72.5, max: 72.5 }, note: '' })
+    expect(items(startSession(d, 'k', p, 9)).every((t) => !t.sets.length)).toBe(true); expect(JSON.stringify(s)).toBe(copy)
+    expect(newPlan(d, 'k', null).blocks).toEqual([])
+  })
+  it('zmienia kolejność, superserie i części, nie gubiąc ćwiczeń', () => {
+    let p = addToPlan(data().plans.p!, ex('d')); expect(ids(p)).toEqual(['main:a+b', 'main:c', 'main:d'])
+    expect(ids(moveItem(p, 0, 0, 1))).toEqual(['main:b+a', 'main:c', 'main:d']); expect(ids(moveItem(p, 0, 1, 1))).toEqual(['main:a', 'main:b', 'main:c', 'main:d'])
+    expect(ids(moveItem(p, 2, 0, -1))).toEqual(['main:a+b', 'main:d', 'main:c']); expect(ids(joinPrev(p, 2))).toEqual(['main:a+b', 'main:c+d'])
+    p = setSection(p, 1, 'pre'); expect(ids(p)).toEqual(['pre:c', 'main:a+b', 'main:d']); expect(ids(moveItem(p, 0, 0, 1))).toEqual(['main:c', 'main:a+b', 'main:d']); expect(moveItem(p, 0, 0, -1)).toEqual(p)
+  })
+  it('nie podpowiada ćwiczenia robionego niedawno bez zanotowanego wyniku', () => {
+    const { d, s } = past(0), day = 86400000; d.sessions[s.id] = s
+    const note: Session = { ...s, id: 'n', startedAt: 25 * day, endedAt: 25 * day + 1, approx: true, blocks: s.blocks.map((b) => ({ ...b, items: b.items.slice(0, 1).map((t) => ({ ...t, sets: [] })) })) }
+    d.sessions.n = note; expect(stale(d, 'k', 30 * day, []).map((x) => x.e.id)).toEqual(['b']); expect(sessionText(note)).toContain('bez wyniku'); expect(progress([note], 0)).toEqual([])
+  })
+  it('podpowiada tylko ćwiczenia nierobione od trzech tygodni', () => {
+    const { d, s } = past(0); d.sessions[s.id] = s; const day = 86400000
+    expect(stale(d, 'k', 20 * day, [])).toEqual([]); expect(stale(d, 'k', 30 * day, ['a']).map((x) => [x.e.id, x.days])).toEqual([['b', 30]]); expect(stale(d, 'inny', 30 * day, [])).toEqual([])
   })
 })

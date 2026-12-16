@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks'
 import { catName, hue } from './cats'
 import { alive, fmtSets, history, progress, side, type ExProgress, type Trend } from './logic'
-import { Avatar, Chips, date, H, Sheet, ui } from './ui'
+import { Avatar, Chips, H, Sheet, ui, when } from './ui'
 
 const DAY = 86400000
 const PERIODS: [number, string][] = [[30, '30 dni'], [90, '90 dni'], [0, 'Wszystko']]
@@ -53,7 +53,7 @@ export function Overview() {
           <tr key={c.id} onClick={() => ui.go({ v: 'client', id: c.id })}>
             <td><button class="who" onClick={(e) => { e.stopPropagation(); ui.go({ v: 'client', id: c.id }) }}><Avatar name={c.name} h={c.hue} /><b>{c.name}</b></button></td>
             <td class="num"><b>{n}</b>{!!days && <small>łącznie {all}</small>}</td>
-            <td>{last ? <>{ago(last.startedAt)}<small>{last.name} {last.title}</small></> : <span class="mut">Jeszcze bez treningu</span>}</td>
+            <td>{last ? <>{last.approx ? 'ok. ' : ''}{ago(last.startedAt)}<small>{last.name} {last.title}</small></> : <span class="mut">Jeszcze bez treningu</span>}</td>
             {p.some((x) => x.trend !== 'new')
               ? <><td><Badge t="up" n={up} /></td><td><Badge t="same" n={count(p, 'same')} /> <Badge t="down" n={count(p, 'down')} /></td></>
               : <td colSpan={2}><span class="mut">Za mało danych</span></td>}
@@ -81,8 +81,8 @@ export function ClientProgress({ id }: { id: string }) {
           <tbody>{shown.map((x) => { const open = () => ui.open(() => <Results x={x} name={name(x)} />); return (
             <tr key={x.exId} onClick={open}>
               <td><button class="who" onClick={(e) => { e.stopPropagation(); open() }}><span class="dot c" style={H(hue(cat(x)))} /><span><b>{name(x)}</b><small>{catName(cat(x))}</small></span></button></td>
-              <td class="num">{x.trend === 'new' ? '–' : <>{fmtSets([x.first.best], x.first.ex)}{side(x.first.ex)}<small>{date(x.first.at)}</small></>}</td>
-              <td class="num">{fmtSets([x.last.best], x.last.ex)}{side(x.last.ex)}<small>{date(x.last.at)}</small></td>
+              <td class="num">{x.trend === 'new' ? '–' : <>{fmtSets([x.first.best], x.first.ex)}{side(x.first.ex)}<small>{when(x.first.at, x.first.approx)}</small></>}</td>
+              <td class="num">{fmtSets([x.last.best], x.last.ex)}{side(x.last.ex)}<small>{when(x.last.at, x.last.approx)}</small></td>
               <td><Badge t={x.trend} /></td>
             </tr>) })}</tbody>
         </table>
@@ -95,7 +95,7 @@ function Results({ x, name }: { x: ExProgress; name: string }) {
   return (
     <Sheet title={name}>
       <div class="stk">{[...x.results].reverse().map((r) => (
-        <button class="row sm" key={r.sid} onClick={() => ui.go({ v: 'sess', id: r.sid })}><span class="num res"><b>{fmtSets(r.sets, r.ex)}{side(r.ex)}</b><small>{date(r.at)}</small></span><span class="go">›</span></button>))}</div>
+        <button class="row sm" key={r.sid} onClick={() => ui.go({ v: 'sess', id: r.sid })}><span class="num res"><b>{fmtSets(r.sets, r.ex)}{side(r.ex)}</b><small>{when(r.at, r.approx)}</small></span><span class="go">›</span></button>))}</div>
     </Sheet>
   )
 }

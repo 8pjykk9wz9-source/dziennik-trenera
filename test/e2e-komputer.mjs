@@ -9,7 +9,7 @@ const [file, shots] = process.argv.slice(2), DAY = 86400000, now = Date.now()
 const data = JSON.parse(readFileSync(file)), ex = Object.fromEntries(data.exercises.map((e) => [e.id, e])), plans = data.plans
 data.clients = ['Ada', 'Bartek', 'Celina', 'Darek', 'Ela', 'Filip'].map((name, i) => ({ id: `k${i}`, updatedAt: 1, name, hue: (18 + i * 67) % 360, note: '' }))
 data.sessions = [[12, 1], [9, 0], [6, -1], [4, 1], [1, 0]].flatMap(([n, dir], c) => Array.from({ length: n }, (_, k) => {
-  const p = plans[k % 2], at = now - (n - k) * 5 * DAY - c * DAY
+  const p = plans[k % 2], at = now - (n - k) * 5 * DAY - (c === 3 ? 30 : c) * DAY
   return { id: `s${c}-${k}`, updatedAt: 1, clientId: `k${c}`, planId: p.id, name: p.name, title: p.title, startedAt: at, endedAt: at + 3600000, cur: null, rest: null, watch: null,
     blocks: p.blocks.map((b, i) => ({ ...b, items: b.items.map((t, j) => { const e = ex[t.exId], step = (i + j) % 3 ? dir * Math.floor(k / 2) : 0
       return { ...t, id: `t${c}-${k}-${i}-${j}`, ex: e, sets: [0, 1].map((q) => ({ id: `x${c}-${k}-${i}-${j}-${q}`, at, by: 'trener', amount: t.amount?.min ?? 8, ...(t.secs && { secs: t.secs }), weight: e.weight === 'none' ? null : Math.max(0, (t.load?.min ?? 20) + step * e.step) })) } }) })) }
@@ -32,6 +32,11 @@ try {
     await page.getByRole('button', { name: /^↑ Progres \d/ }).click(); const bench = page.locator('tbody tr'); assert.equal(await page.locator('tbody .tr:not(.up)').count(), 0)
     await bench.first().click(); await page.locator('.sheet').waitFor(); await shot('3-wyniki'); assert.ok((await page.locator('main .chip').last().boundingBox()).height < 50, 'filtry są rozciągnięte'); await page.locator('.sheet .row').first().click(); await page.getByText('Kopiuj jako tekst').waitFor(); await shot('4-trening')
     await page.goBack(); await page.getByText('Progres na ćwiczeniach').waitFor(); await page.goBack(); await page.locator('tbody tr', { hasText: 'Filip' }).waitFor()
+    // układanie treningu: podpowiedzi, dodanie jednym kliknięciem, ukrycie
+    await page.locator('tbody tr', { hasText: 'Darek' }).click(); await btn('Ułóż trening').click(); await btn('Od zera').click(); await page.getByText('Dawno nierobione').waitFor(); await shot('9-plan-pusty')
+    const hint = page.getByRole('button', { name: /^Dodaj: / }), name = (await hint.first().locator('b').innerText()); await hint.first().click(); await page.locator('main .it', { hasText: name }).waitFor(); assert.equal(await page.getByRole('button', { name: `Dodaj: ${name}`, exact: true }).count(), 0); await shot('10-plan')
+    await btn('Ukryj').click(); assert.equal(await hint.count(), 0); await page.reload(); await btn('Pokaż dawno nierobione').click(); assert.ok(await hint.count() > 0)
+    await page.getByRole('button', { name: 'Usuń plan' }).click(); await page.getByRole('button', { name: /Na pewno/ }).click(); await btn('Podopieczni').click()
     // własna partia: dodanie, zmiana nazwy, połączenie
     await btn('Ćwiczenia').click(); await shot('5-cwiczenia'); await btn('+ Nowe ćwiczenie').click(); await page.getByLabel('Nazwa', { exact: true }).fill('Uginanie nadgarstków')
     await btn('+ Nowa partia').click(); await btn('Zapisz').click(); await page.getByText('Wpisz nazwę partii').waitFor(); await page.getByLabel('Nazwa nowej partii').fill('przedramiona'); assert.equal(await page.getByRole('alert').count(), 0); await shot('6-partia'); await btn('Zapisz').click()

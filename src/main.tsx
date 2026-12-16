@@ -5,10 +5,10 @@ import { Account, cloudText, CloudStatus, startSync } from './account'
 import { hue } from './cats'
 import { ExerciseList, openForm } from './exercises'
 import { ClientProgress, Overview, Side } from './desk'
-import { alive, fmtSets, history, letters, sessionText, setCount, side, startSession, uid } from './logic'
+import { alive, fmtGoal, fmtSets, history, letters, sessionText, setCount, side, uid, whyText } from './logic'
+import { NewPlanSheet, PlanView, start } from './plan'
 import { Store } from './store'
-import type { Plan } from './types'
-import { Avatar, Danger, date, H, isWide, mmss, Sheet, ui, useNow } from './ui'
+import { Avatar, Danger, H, isWide, mmss, Sheet, ui, useNow, when } from './ui'
 import { liveSessions, SetSheet, Work } from './work'
 import './style.css'
 
@@ -45,7 +45,7 @@ function Home() {
         {isWide() ? !!clients.length && <Overview /> : <div class="stk">
           {clients.map((c) => { const d = done(c.id); return (
             <button class="row" key={c.id} onClick={() => ui.go({ v: 'client', id: c.id })}>
-              <Avatar name={c.name} h={c.hue} /><span><b>{c.name}</b><small>{d[0] ? `Ostatnio ${d[0].name} · ${date(d[0].startedAt)}` : 'Jeszcze bez treningu'}</small></span><span class="go">›</span>
+              <Avatar name={c.name} h={c.hue} /><span><b>{c.name}</b><small>{d[0] ? `Ostatnio ${d[0].name} · ${when(d[0].startedAt, d[0].approx)}` : 'Jeszcze bez treningu'}</small></span><span class="go">›</span>
             </button>) })}
           <button class="btn s" onClick={() => ui.open(() => <ClientSheet />)}>+ Dodaj podopiecznego</button>
         </div>}
@@ -95,9 +95,10 @@ function BackupSheet() {
 }
 
 function ClientView({ id }: { id: string }) {
-  const c = ui.store.data.clients[id]!, plans = alive(ui.store.data.plans).sort((a, b) => a.order - b.order), hist = done(id)
+  const c = ui.store.data.clients[id]!, hist = done(id)
+  // Własny plan znika z listy po wykonaniu. Zostaje w historii, skąd można go użyć ponownie.
+  const plans = alive(ui.store.data.plans).filter((p) => p.blocks.length && (!p.clientId || (p.clientId === id && !hist.some((s) => s.planId === p.id)))).sort((a, b) => Number(!a.clientId) - Number(!b.clientId) || a.order - b.order)
   const live = liveSessions().find((s) => s.clientId === id)
-  const start = (p: Plan | null) => { const s = startSession(ui.store.data, id, p, Date.now()); ui.store.put('sessions', s); ui.go({ v: 'work', id: s.id }) }
   return (
     <>
       <header><button class="ic" onClick={() => ui.go({ v: 'home' })} aria-label="Wróć">‹</button><h1 class="mid">{c.name}</h1></header>
@@ -108,14 +109,15 @@ function ClientView({ id }: { id: string }) {
           <h2>Zacznij trening</h2>
           <div class="stk">
             {plans.map((p) => { const n = hist.filter((s) => s.planId === p.id).length; return (
-              <button class="row" key={p.id} onClick={() => start(p)}>
+              <div class="it" key={p.id}><button class="o" onClick={() => start(id, p)}>
                 <span class="lt grey">{p.name}</span><span><b>{p.title || p.name}</b><small>Ćwiczenia: {p.blocks.reduce((a, b) => a + b.items.length, 0)}{n ? ` · zrobiony ×${n}` : ''}</small></span><b class="go sm">Start</b>
-              </button>) })}
-            <button class="btn s" onClick={() => start(null)}>Pusty trening</button>
+              </button><button class="ar" aria-label={`Zmień plan: ${p.title || p.name}`} onClick={() => ui.go({ v: 'plan', id: p.id, client: id })}>✎</button></div>) })}
+            <button class="btn" onClick={() => ui.open(() => <NewPlanSheet client={id} />)}>Ułóż trening</button>
+            <button class="btn s" onClick={() => start(id, null)}>Pusty trening</button>
           </div></>}
         <h2>Historia</h2>
         {hist.length ? <div class="stk">{hist.map((s) => (
-          <button class="row" key={s.id} onClick={() => ui.go({ v: 'sess', id: s.id })}><span class="lt grey">{s.name.slice(0, 4)}</span><span><b>{s.title || s.name}</b><small>{date(s.startedAt)} · serie: {setCount(s)}</small></span><span class="go">›</span></button>
+          <button class="row" key={s.id} onClick={() => ui.go({ v: 'sess', id: s.id })}><span class="lt grey">{s.name.slice(0, 4)}</span><span><b>{s.title || s.name}</b><small>{when(s.startedAt, s.approx)} · serie: {setCount(s)}</small></span><span class="go">›</span></button>
         ))}</div> : <p class="mut">Pojawi się po pierwszym zakończonym treningu.</p>}
         </div>
       </main>
@@ -130,14 +132,15 @@ function SessionView({ id }: { id: string }) {
     <>
       <header><button class="ic" onClick={back} aria-label="Wróć">‹</button><h1 class="mid">{s.name} · {c?.name}</h1></header>
       <main>
-        <p class="mut">{date(s.startedAt)} · {Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000))} min · serie: {setCount(s)}</p>
+        <p class="mut">{when(s.startedAt, s.approx)}{!s.approx && ` · ${Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000))} min`} · serie: {setCount(s)}</p>
+        {s.approx && <p class="mut">Przepisane z notatek. Data jest przybliżona, a wynik jest tylko tam, gdzie był zanotowany.</p>}
         {s.blocks.map((b, i) => (
           <section class="stk" key={b.items[0]?.id ?? i}>
             {b.section !== s.blocks[i - 1]?.section && <h2>{b.section}</h2>}
             {b.items.map((t, j) => (
               <div class="card" key={t.id}>
                 <span class="lt c" style={H(hue(t.ex.cat))}>{lt[i]}{j + 1}</span>
-                <span><b>{t.ex.name}</b><small>{fmtSets(t.sets, t.ex)}{side(t.ex)}</small>{t.comment && <small>„{t.comment}”</small>}
+                <span><b>{t.ex.name}</b><small>{t.sets.length ? `${fmtSets(t.sets, t.ex)}${side(t.ex)}` : `Bez wyniku${t.amount || t.load ? ` · cel ${fmtGoal(t, t.ex)}` : ''}`}{t.note && ` · ${t.note}`}</small>{whyText(t) && <small>0: {whyText(t)}</small>}{t.comment && <small>„{t.comment}”</small>}
                   <span class="sets num">{t.sets.map((x, n) => <button key={x.id} aria-label={`Popraw serię ${n + 1}: ${t.ex.name}`} onClick={() => ui.open(() => <SetSheet id={id} item={t.id} set={x.id} n={n + 1} />)}>{fmtSets([x], t.ex)}{x.rir !== undefined && ` · RIR ${x.rir}`}</button>)}</span>
                 </span>
               </div>
@@ -165,6 +168,7 @@ function Screen() {
   if (v.v === 'lib') return <Library />
   if (v.v === 'client' && d.clients[v.id] && !d.clients[v.id]!.deleted) return <ClientView key={v.id} id={v.id} />
   if ((v.v === 'work' || v.v === 'sess') && d.sessions[v.id] && !d.sessions[v.id]!.deleted) return d.sessions[v.id]!.endedAt ? <SessionView key={v.id} id={v.id} /> : <Work key={v.id} id={v.id} />
+  if (v.v === 'plan' && d.plans[v.id] && !d.plans[v.id]!.deleted && d.clients[v.client]) return <PlanView key={v.id} id={v.id} client={v.client} />
   return <Home />
 }
 function App() {

@@ -67,6 +67,8 @@ export interface Draft { amount: number; secs: number; weight: number | null; ri
 /** Podpowiedź, nie wynik: najpierw dzisiejsza seria, potem cel z planu, na końcu ostatni trening. Z zakresu bierze dolną wartość. */
 export function suggest(t: SessionItem, last: SetRec[]): Draft {
   const n = t.sets.length, prev = t.sets[n - 1]
+  // Seria niewykonana (0) nie jest wzorem dla następnej.
+  const real = t.sets.findLast((s) => s.amount > 0), past = last.find((s) => s.amount > 0)
   const followsLast = !t.load && prev && last[n] && t.sets.every((s, i) => last[i]?.weight === s.weight)
   let weight: number | null = null
   if (t.ex.weight !== 'none') {
@@ -75,7 +77,7 @@ export function suggest(t: SessionItem, last: SetRec[]): Draft {
   const fallback = t.ex.measure === 'time' ? 30 : t.ex.measure === 'distance' ? 5 : 8
   return {
     weight,
-    amount: t.amount?.min ?? prev?.amount ?? last[0]?.amount ?? fallback,
+    amount: t.amount?.min ?? real?.amount ?? past?.amount ?? fallback,
     secs: t.secs ?? prev?.secs ?? last[0]?.secs ?? 5,
   }
 }
@@ -133,6 +135,7 @@ export function swapExercise(s: Session, itemId: string, e: Exercise): Session {
   const items = b.items.flatMap((x) => (x.id === itemId ? [{ ...x, goal: x.sets.length }, item] : [x]))
   return { ...s, blocks: s.blocks.map((x, i) => (i === at.i ? { ...x, items } : x)), cur: item.id, watch: null }
 }
+export const whyText = (t: SessionItem) => [...new Set(t.sets.flatMap((s) => (s.amount === 0 && s.why?.trim() ? [s.why.trim()] : [])))].join('; ')
 export const setComment = (s: Session, itemId: string, comment: string) => mapItem(s, itemId, (t) => ({ ...t, comment }))
 
 export function startSession(data: Data, clientId: string, plan: Plan | null, now: number): Session {
@@ -166,9 +169,76 @@ export const setCount = (s: Session) => s.blocks.reduce((a, b) => a + b.items.re
 export const history = (data: Data, clientId: string) =>
   alive(data.sessions).filter((s) => s.clientId === clientId && s.endedAt).sort((a, b) => b.startedAt - a.startedAt)
 
+/* ---- układanie treningu ---- */
+/** Nowy plan dla jednej osoby: pusty albo z gotowego planu lub zakończonego treningu. Wyniki stają się celem, nie wynikiem. */
+export function newPlan(data: Data, clientId: string, from: Plan | Session | null): Plan {
+  const names = [...alive(data.sessions).filter((s) => s.clientId === clientId), ...alive(data.plans).filter((p) => !p.clientId || p.clientId === clientId)].map((x) => x.name)
+  const top = Math.max(0, ...names.map((n) => Number(/^#(\d+)$/.exec(n)?.[1] ?? 0)))
+  const items = (b: Block<PlanItem | SessionItem>): PlanItem[] => b.items.map((t) => {
+    if (!('sets' in t)) return structuredClone(t)
+    const done = t.sets.filter((x) => x.amount > 0), n = done.map((x) => x.amount), w = done.flatMap((x) => x.weight ?? [])
+    const out: PlanItem = { exId: t.exId, amount: t.amount ?? (n.length ? { min: Math.min(...n), max: Math.max(...n) } : null), load: w.length && t.ex.weight !== 'none' ? { min: Math.max(...w), max: Math.max(...w) } : t.load, note: t.note }
+    const secs = t.secs ?? done[0]?.secs
+    if (secs !== undefined) out.secs = secs
+    return out
+  })
+  const blocks = (from?.blocks ?? []).map((b: Block<PlanItem | SessionItem>) => ({ section: b.section, sets: { ...b.sets }, rest: b.rest, items: items(b) }))
+  return { id: uid(), updatedAt: 0, clientId, name: top ? `#${top + 1}` : `Trening ${names.length + 1}`, title: from?.title ?? '', order: top + 1, blocks }
+}
+const withBlocks = (p: Plan, blocks: Plan['blocks']): Plan => ({ ...p, blocks: blocks.filter((b) => b.items.length) })
+export const editBlock = (p: Plan, i: number, x: Partial<Pick<Block<PlanItem>, 'sets' | 'rest'>>) =>
+  withBlocks(p, p.blocks.map((b, q) => (q !== i ? b : { ...b, ...x, items: x.sets ? b.items.map(({ goal: _, ...t }) => t) : b.items })))
+export const editItem = (p: Plan, i: number, j: number, x: Partial<PlanItem>) =>
+  withBlocks(p, p.blocks.map((b, q) => (q !== i ? b : { ...b, items: b.items.map((t, r) => (r === j ? { ...t, ...x } : t)) })))
+export const removeItem = (p: Plan, i: number, j: number) =>
+  withBlocks(p, p.blocks.map((b, q) => (q !== i ? b : { ...b, items: b.items.filter((_, r) => r !== j) })))
+export const addToPlan = (p: Plan, e: Exercise): Plan =>
+  withBlocks(p, [...p.blocks, { section: p.blocks.at(-1)?.section ?? 'main', sets: { min: 3, max: 3 }, rest: 120, items: [{ exId: e.id, amount: null, load: null, note: '' }] }])
+/** Na granicy części treningu blok najpierw przechodzi do sąsiedniej części. */
+export function moveBlock(p: Plan, i: number, dir: -1 | 1): Plan {
+  const a = p.blocks[i], b = p.blocks[i + dir]
+  if (!a || !b) return p
+  const blocks = [...p.blocks]
+  if (a.section !== b.section) blocks[i] = { ...a, section: b.section }
+  else { blocks[i] = b; blocks[i + dir] = a }
+  return { ...p, blocks }
+}
+export function splitItem(p: Plan, i: number, j: number, dir: -1 | 1 = 1): Plan {
+  const b = p.blocks[i]!, rest = { ...b, items: b.items.filter((_, q) => q !== j) }, own = { ...b, items: [b.items[j]!] }
+  return withBlocks(p, p.blocks.flatMap((x, q) => (q !== i ? [x] : dir < 0 ? [own, rest] : [rest, own])))
+}
+/** W superserii zmienia kolejność, a z jej brzegu wychodzi jako osobne ćwiczenie. */
+export function moveItem(p: Plan, i: number, j: number, dir: -1 | 1): Plan {
+  const b = p.blocks[i]!
+  if (b.items.length === 1) return moveBlock(p, i, dir)
+  if (!b.items[j + dir]) return splitItem(p, i, j, dir)
+  const items = [...b.items];[items[j], items[j + dir]] = [items[j + dir]!, items[j]!]
+  return withBlocks(p, p.blocks.map((x, q) => (q === i ? { ...x, items } : x)))
+}
+export const joinPrev = (p: Plan, i: number): Plan =>
+  withBlocks(p, p.blocks.flatMap((b, q) => (q === i - 1 ? [{ ...b, items: [...b.items, ...p.blocks[i]!.items] }] : q === i ? [] : [b])))
+export function setSection(p: Plan, i: number, section: string): Plan {
+  const all = p.blocks.map((b, q) => (q === i ? { ...b, section } : b)), pre = (b: Block<PlanItem>) => b.section === 'pre'
+  return { ...p, blocks: [...all.filter(pre), ...all.filter((b) => !pre(b))] }
+}
+/** Ćwiczenia, których ta osoba nie robiła od co najmniej trzech tygodni. Najpierw te, które robiła najczęściej. */
+export function stale(data: Data, clientId: string, now: number, skip: string[], days = 21, max = 5) {
+  const seen = new Map<string, { at: number; n: number; sets: SetRec[]; ex: ExConfig }>()
+  for (const s of history(data, clientId)) for (const t of s.blocks.flatMap((b) => b.items)) {
+    const x = seen.get(t.exId)
+    // Samo wykonanie wystarcza: w notatkach nie każde ćwiczenie ma wynik.
+    if (!x) seen.set(t.exId, { at: s.startedAt, n: 1, sets: t.sets, ex: t.ex })
+    else { x.n++; if (!x.sets.length) { x.sets = t.sets; x.ex = t.ex } }
+  }
+  return [...seen].flatMap(([id, x]) => {
+    const e = data.exercises[id], d = Math.floor((now - x.at) / 86400000)
+    return e && !e.deleted && d >= days && !skip.includes(id) ? [{ e, days: d, ...x }] : []
+  }).sort((a, b) => b.n - a.n || a.at - b.at).slice(0, max)
+}
+
 /* ---- progres ---- */
 export type Trend = 'up' | 'same' | 'down' | 'mixed' | 'new'
-export interface Result { sid: string; at: number; ex: ExConfig; sets: SetRec[]; best: SetRec }
+export interface Result { sid: string; at: number; approx?: boolean; ex: ExConfig; sets: SetRec[]; best: SetRec }
 export interface ExProgress { exId: string; name: string; results: Result[]; first: Result; last: Result; trend: Trend }
 const volume = (s: SetRec) => s.amount * (s.secs ?? 1)
 const bestSet = (sets: SetRec[]) => sets.reduce((a, b) => (((b.weight ?? -1) - (a.weight ?? -1) || volume(b) - volume(a)) > 0 ? b : a))
@@ -184,11 +254,12 @@ export function progress(sessions: Session[], since: number): ExProgress[] {
   const by = new Map<string, Result[]>()
   for (const s of sessions.filter((x) => x.endedAt && x.startedAt >= since).sort((a, b) => a.startedAt - b.startedAt)) {
     for (const t of s.blocks.flatMap((b) => b.items)) {
-      if (!t.sets.length) continue
+      const sets = t.sets.filter((x) => x.amount > 0)
+      if (!sets.length) continue
       const list = by.get(t.exId) ?? [], prev = list.at(-1)
       by.set(t.exId, list)
-      if (prev?.sid === s.id && comparable(prev.ex, t.ex)) { prev.sets = [...prev.sets, ...t.sets]; prev.best = bestSet(prev.sets) }
-      else list.push({ sid: s.id, at: s.startedAt, ex: t.ex, sets: t.sets, best: bestSet(t.sets) })
+      if (prev?.sid === s.id && comparable(prev.ex, t.ex)) { prev.sets = [...prev.sets, ...sets]; prev.best = bestSet(prev.sets) }
+      else list.push({ sid: s.id, at: s.startedAt, approx: s.approx, ex: t.ex, sets, best: bestSet(sets) })
     }
   }
   return [...by].map(([exId, list]) => {
@@ -204,13 +275,14 @@ export function letters(s: { blocks: { section: string }[] }): string[] {
 }
 /** Trening jako tekst, w układzie podobnym do notatek trenera. */
 export function sessionText(s: Session): string {
-  const lt = letters(s), out = [`${s.name} ${s.title}`.trim(), `${new Date(s.startedAt).toLocaleDateString('pl-PL')} · ${Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000))} min`]
+  const lt = letters(s), out = [`${s.name} ${s.title}`.trim(), s.approx ? `ok. ${new Date(s.startedAt).toLocaleDateString('pl-PL')}, z notatek` : `${new Date(s.startedAt).toLocaleDateString('pl-PL')} · ${Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000))} min`]
   s.blocks.forEach((b, i) => {
     out.push('')
     if (b.section && b.section !== s.blocks[i - 1]?.section) out.push(b.section, '')
     b.items.forEach((t, j) => {
       const rir = t.sets.some((x) => x.rir !== undefined) ? ` (RIR ${t.sets.map((x) => x.rir ?? '–').join(', ')})` : ''
-      out.push(`${lt[i]}${j + 1} ${t.ex.name}: ${fmtSets(t.sets, t.ex)}${t.ex.perSide ? ' na stronę' : ''}${rir}`)
+      out.push(`${lt[i]}${j + 1} ${t.ex.name}: ${t.sets.length ? `${fmtSets(t.sets, t.ex)}${t.ex.perSide ? ' na stronę' : ''}` : 'bez wyniku'}${rir}`)
+      if (whyText(t)) out.push(`   0 ${unitOf(t.ex)}: ${whyText(t)}`)
       if (t.comment?.trim()) out.push(`   ${t.comment.trim()}`)
     })
   })

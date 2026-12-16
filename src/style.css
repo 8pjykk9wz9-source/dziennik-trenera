@@ -55,6 +55,11 @@ nav button{flex:1;border-radius:11px;font-weight:600;font-size:15px;text-align:c
 .lab{font-size:14px;color:var(--mut);margin-bottom:6px;display:block}
 .toast{position:fixed;left:0;right:0;margin:auto;width:max-content;max-width:min(94%,560px);top:calc(env(safe-area-inset-top) + var(--top,0px) + 8px);box-shadow:0 4px 18px #0004;background:var(--ink);color:var(--bg);border-radius:99px;padding:2px 8px 2px 18px;display:flex;align-items:center;gap:12px;z-index:6;font-weight:560;font-size:15px;min-height:48px}.toast span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.toast button{padding:0 14px;font-weight:750;text-decoration:underline}
 .rail{display:flex;flex-direction:column;gap:14px}.rail>*{flex:none}
+.ar{width:44px;align-self:stretch;flex:none;text-align:center;font-size:20px;font-weight:650;border-radius:12px}.it .ar:last-child{margin-right:6px}
+.it .o>span:nth-child(2){flex:1}.it .o small{display:block}
+.sup{display:flex;align-items:center;font-size:14px;font-weight:620;padding:0 6px 0 4px}.sup span{flex:1}.nm{max-width:112px}
+.two .save{min-width:0}.nil{width:60px;background:#ffffff70;color:#0b0b0c}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:16px}
 /* Komputer */
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media (hover:hover){.row:is(button):not(.c):hover,.chip[aria-pressed=false]:hover{background:var(--pl2)}tbody tr:hover{background:var(--pl)}}

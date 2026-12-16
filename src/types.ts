@@ -16,14 +16,18 @@ export interface Client extends Doc { name: string; hue: number; note: string }
 
 export interface PlanItem { exId: string; amount: Range | null; secs?: number; load: Range | null; goal?: number; note: string }
 export interface Block<T> { section: string; sets: Range; rest: number; items: T[] }
-export interface Plan extends Doc { name: string; title: string; order: number; blocks: Block<PlanItem>[] }
+/** clientId: plan ułożony dla jednej osoby. Bez niego plan jest wspólny. */
+export interface Plan extends Doc { clientId?: string; name: string; title: string; order: number; blocks: Block<PlanItem>[] }
 
-export interface SetRec { id: string; amount: number; secs?: number; weight: number | null; rir?: number; at: number; by: string }
+/** amount 0 to seria niewykonana, a why mówi dlaczego. */
+export interface SetRec { why?: string; id: string; amount: number; secs?: number; weight: number | null; rir?: number; at: number; by: string }
 /** note: uwaga z planu, comment: uwaga trenera z tego treningu. */
 export interface SessionItem extends PlanItem { id: string; ex: ExConfig; sets: SetRec[]; comment?: string }
 export interface Session extends Doc {
   clientId: string; planId: string; name: string; title: string
   startedAt: number; endedAt: number; blocks: Block<SessionItem>[]
+  /** Przepisany z notatek: data jest przybliżona, a część ćwiczeń nie ma zanotowanego wyniku. */
+  approx?: boolean
   /** Usunięte serie: bez tego wróciłyby przy łączeniu z wersją z innego urządzenia. */
   gone?: string[]
   cur: string | null
