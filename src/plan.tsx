@@ -2,8 +2,9 @@ import { useState } from 'preact/hooks'
 import { hue } from './cats'
 import { Grip, type Slot } from './drag'
 import { ExerciseList, openForm } from './exercises'
-import { addToPlan, dropItem, editBlock, editItem, fmtGoal, fmtSets, history, joinPrev, lastSets, letters, moveBlock, moveItem, newPlan, newTemplate, norm, removeItem, setSection, splitItem, stale, startSession, templates, unitOf } from './logic'
-import type { Exercise, Plan, Range, Session } from './types'
+import { addToPlan, dropItem, editBlock, editItem, fmtSets, fmtWeight, history, joinPrev, lastSets, letters, moveBlock, moveItem, newPlan, newTemplate, nf, norm, range, removeItem, setSection, side, splitItem, stale, startSession, templates, unitOf, usedWeights } from './logic'
+import { Pick } from './pick'
+import type { Exercise, Plan, PlanItem, Session } from './types'
 import { Chips, Danger, H, isWide, Sheet, ui, when } from './ui'
 
 const plan = (id: string) => ui.store.data.plans[id]!
@@ -93,6 +94,21 @@ export function PlanView({ id }: { id: string }) {
     })
     return out
   }
+  const pickBlock = (i: number, f: 'sets' | 'rest') => ui.open(() => {
+    const b = plan(id).blocks[i]
+    if (!b) return <Sheet title="Ćwiczenie usunięte">{null}</Sheet>
+    const set = (x: Parameters<typeof editBlock>[2]) => { put(editBlock(plan(id), i, x)); ui.close() }
+    return f === 'sets' ? <Pick title="Serie" unit={`blok ${lt[i]}`} list={[1, 2, 3, 4, 5, 6, 7, 8]} step={1} min={1} ranged value={b.sets} onPick={(r) => set({ sets: { min: Math.min(20, Math.round(r.min)), max: Math.min(20, Math.round(r.max)) } })} />
+      : <Pick title="Przerwa" unit="s" list={[0, 30, 45, 60, 75, 90, 120, 150, 180, 240]} step={1} value={{ min: b.rest, max: b.rest }} onPick={(r) => set({ rest: r.min })} />
+  })
+  const pickItem = (i: number, j: number, f: 'amount' | 'secs' | 'load') => ui.open(() => {
+    const t = plan(id).blocks[i]?.items[j], e = t && ui.store.data.exercises[t.exId]
+    if (!t || !e) return <Sheet title="Ćwiczenie usunięte">{null}</Sheet>
+    const set = (x: Partial<PlanItem>) => { put(editItem(plan(id), i, j, x)); ui.close() }
+    if (f === 'secs') return <Pick title="Czas powtórzenia" unit="s" step={1} min={0.01} value={{ min: t.secs ?? 5, max: t.secs ?? 5 }} onPick={(r) => set({ secs: r.min })} />
+    if (f === 'amount') return <Pick title={e.name} unit={unitOf(e)} step={e.measure === 'time' ? 5 : 1} min={0.01} ranged value={t.amount} onPick={(amount) => set({ amount })} clear={{ text: 'Bez celu', on: () => set({ amount: null }) }} />
+    return <Pick title={e.name} unit={`${e.unit}${e.weight === 'perHand' ? ' na rękę' : ''}`} step={e.step} weight ranged used={usedWeights(ui.store.data, client, e.id, e)} value={t.load} onPick={(load) => set({ load })} clear={{ text: 'Bez ustalonego ciężaru', on: () => set({ load: null }) }} />
+  })
   const grip = (label: string, i: number, j: number | null) => {
     const blocks = p.blocks
     return <Grip label={`Przesuń: ${label}`} slots={slots(j === null)}
@@ -109,21 +125,30 @@ export function PlanView({ id }: { id: string }) {
             <label><span class="lab">Opis</span><input maxLength={60} placeholder="np. Klatka, łapy" value={p.title} onInput={(e) => put({ ...plan(id), title: e.currentTarget.value })} /></label></div>
             : <><label><span class="lab">Nazwa planu</span><input maxLength={60} placeholder="np. Klatka" value={p.title} onInput={(e) => put({ ...plan(id), title: e.currentTarget.value })} /></label>
               <p class="mut">Szablon dla wszystkich podopiecznych. Zmiany nie ruszają treningów, które już z niego powstały.</p></>}
-          {!n && <section class="empty"><h2>Dodaj pierwsze ćwiczenie</h2><p>{client ? 'Serie, powtórzenia i ciężar' : 'Serie, powtórzenia i przerwę'} ustawisz po stuknięciu w ćwiczenie.</p></section>}
-          {!!n && <p class="mut">Złap za kropki i przeciągnij, żeby zmienić kolejność.</p>}
+          {!n && <section class="empty"><h2>Dodaj pierwsze ćwiczenie</h2><p>{client ? 'Serie, powtórzenia i ciężar' : 'Serie, powtórzenia i przerwę'} ustawisz od razu na liście.</p></section>}
+          {!!n && <p class="mut">Przeciągnij za kropki, żeby zmienić kolejność. Stuknij nazwę, żeby zamienić ćwiczenie albo dopisać uwagę.</p>}
           <div class="plan" data-list>{p.blocks.map((b, i) => (
             <section class="blk" key={b.items[0]!.exId + i} {...(b.items.length > 1 && { 'data-drag': '' })}>
-              <div class="bh"><b>{b.section !== p.blocks[i - 1]?.section ? b.section : ''}</b><span>{b.sets.min === b.sets.max ? b.sets.max : `${b.sets.min}–${b.sets.max}`} ×{b.rest ? ` · przerwa ${b.rest} s` : ''}</span></div>
-              {b.items.length > 1 && <div class="sup">{grip(`superseria ${lt[i]}, ${b.section}`, i, null)}<span>Superseria {lt[i]}</span></div>}
+              {b.section !== p.blocks[i - 1]?.section && <div class="bh"><b>{b.section}</b></div>}
+              <div class="sup">{b.items.length > 1 && grip(`superseria ${lt[i]}, ${b.section}`, i, null)}<span>{b.items.length > 1 && `Superseria ${lt[i]}`}</span>
+                <button class="val" aria-label={`Serie ${lt[i]}, ${b.section}: ${range(b.sets)}`} onClick={() => pickBlock(i, 'sets')}>Serie: {range(b.sets)}</button>
+                <button class="val" aria-label={`Przerwa ${lt[i]}, ${b.section}: ${b.rest} s`} onClick={() => pickBlock(i, 'rest')}>{b.rest ? `Przerwa: ${b.rest} s` : 'Bez przerwy'}</button></div>
               {b.items.map((t, j) => { const e = ui.store.data.exercises[t.exId]; if (!e) return null
                 const prev = fmtSets(lastSets(ui.store.data, client, e.id, e), e)
                 return (
                   <div class="it" key={t.exId + j} data-drag>
                     {grip(e.name, i, j)}
-                    <button class="o" onClick={() => ui.open(() => <ItemEdit id={id} i={i} j={j} />)}>
-                      <span class="lt c" style={H(hue(e.cat))}>{lt[i]}{j + 1}</span>
-                      <span><b>{e.name}</b><small>{[t.amount || (client && t.load) ? fmtGoal(client ? t : { ...t, load: null }, e) : '', t.note].filter(Boolean).join(' · ') || 'Bez celu'}{prev && ` · ostatnio ${prev}`}</small></span>
-                    </button>
+                    <div class="ed">
+                      <button class="o" onClick={() => ui.open(() => <ItemEdit id={id} i={i} j={j} />)}>
+                        <span class="lt c" style={H(hue(e.cat))}>{lt[i]}{j + 1}</span>
+                        <span><b>{e.name}</b>{(t.note || prev) && <small>{[t.note, prev && `ostatnio ${prev}`].filter(Boolean).join(' · ')}</small>}</span>
+                      </button>
+                      <div class="vals num">
+                        <button class={`val${t.amount ? '' : ' no'}`} aria-label={`Cel: ${e.name}`} onClick={() => pickItem(i, j, 'amount')}>{t.amount ? `${range(t.amount)} ${e.measure === 'repsTime' ? '×' : unitOf(e)}${side(e)}` : '+ cel'}</button>
+                        {e.measure === 'repsTime' && <button class="val" aria-label={`Czas powtórzenia: ${e.name}`} onClick={() => pickItem(i, j, 'secs')}>{nf(t.secs ?? 5)} s</button>}
+                        {client && e.weight !== 'none' && <button class={`val${t.load ? '' : ' no'}`} aria-label={`Ciężar: ${e.name}`} onClick={() => pickItem(i, j, 'load')}>{t.load ? fmtWeight(range(t.load), e) : '+ ciężar'}</button>}
+                      </div>
+                    </div>
                     <button class="ar x" aria-label={`Usuń: ${e.name}`} onClick={() => change(removeItem(plan(id), i, j), `Usunięto: ${e.name}`)}>×</button>
                   </div>) })}
             </section>
@@ -160,17 +185,6 @@ function Hints({ id, client }: { id: string; client: string }) {
   )
 }
 
-const num = (v: string) => { const n = Number(v.trim().replace(',', '.')); return v.trim() && n >= 0 && n < 10000 ? n : null }
-function Num({ label, value, onValue }: { label: string; value: number | undefined; onValue: (n: number | null) => void }) {
-  const [text, set] = useState(value === undefined ? '' : String(value).replace('.', ','))
-  return <label><span class="lab">{label}</span><input inputMode="decimal" value={text} onInput={(e) => { set(e.currentTarget.value); onValue(num(e.currentTarget.value)) }} /></label>
-}
-/** Zakres „od–do”. Samo „od” oznacza jedną wartość. */
-function RangeFields({ label, value, onValue }: { label: string; value: Range | null; onValue: (r: Range | null) => void }) {
-  const [lo, setLo] = useState<number | null>(value?.min ?? null), [hi, setHi] = useState<number | null>(value && value.max !== value.min ? value.max : null)
-  const up = (a: number | null, b: number | null) => onValue(a === null && b === null ? null : { min: Math.min(a ?? b!, b ?? a!), max: Math.max(a ?? b!, b ?? a!) })
-  return <div class="two"><Num label={label} value={lo ?? undefined} onValue={(n) => { setLo(n); up(n, hi) }} /><Num label="do (opcjonalnie)" value={hi ?? undefined} onValue={(n) => { setHi(n); up(lo, n) }} /></div>
-}
 function ItemEdit({ id, i, j }: { id: string; i: number; j: number }) {
   const p = plan(id), client = p.clientId ?? '', b = p.blocks[i], t = b?.items[j], e = t && ui.store.data.exercises[t.exId]
   if (!b || !t || !e) return <Sheet title="Ćwiczenie usunięte">{null}</Sheet>
@@ -180,14 +194,6 @@ function ItemEdit({ id, i, j }: { id: string; i: number; j: number }) {
   const openSwap = () => ui.open(() => <Sheet title="Zamień na"><ExerciseList onPick={swap} onNew={(x) => openForm(x, true, swap)} extra={(x) => fmtSets(lastSets(ui.store.data, client, x.id, x), x)} /></Sheet>)
   return (
     <Sheet title={e.name}>
-      <div class="two">
-        <Num label="Serie" value={b.sets.max} onValue={(n) => { if (n && Number.isInteger(n) && n <= 20) put(editBlock(plan(id), i, { sets: { min: n, max: n } })) }} />
-        <Num label="Przerwa, s" value={b.rest} onValue={(n) => put(editBlock(plan(id), i, { rest: n ?? 0 }))} />
-      </div>
-      {multi && <p class="mut">Serie i przerwa dotyczą całej superserii.</p>}
-      <RangeFields label={`Cel, ${unitOf(e)}`} value={t.amount} onValue={(amount) => item({ amount })} />
-      {e.measure === 'repsTime' && <Num label="Czas powtórzenia, s" value={t.secs} onValue={(n) => item({ secs: n ?? undefined })} />}
-      {client && e.weight !== 'none' && <RangeFields label={`Ciężar, ${e.unit}${e.weight === 'perHand' ? ' na rękę' : ''}`} value={t.load} onValue={(load) => item({ load })} />}
       <label><span class="lab">Uwaga</span><input maxLength={120} placeholder="np. tempo, pauza, guma" value={t.note} onInput={(x) => item({ note: x.currentTarget.value })} /></label>
       <div><span class="lab">Część treningu</span><Chips options={[['pre', 'pre'], ['main', 'main']]} value={b.section} onPick={(s) => { if (s !== b.section) act(setSection(plan(id), i, s)) }} /></div>
       <button class="btn" onClick={() => ui.close()}>Gotowe</button>

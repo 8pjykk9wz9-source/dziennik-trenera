@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { hue } from './cats'
 import { ExerciseList, openForm } from './exercises'
-import { addExercise, alive, editSet, finish, fmtGoal, fmtSets, fmtWeight, goalOf, hasTimer, lastSets, letters, locate, logSet, nf, range, removeSet, setComment, setCount, side, skipRest, suggest, swapExercise, toggleWatch, unitOf, watchMs, whyText, type Draft } from './logic'
+import { addExercise, alive, editSet, finish, fmtGoal, fmtSets, fmtWeight, goalOf, hasTimer, lastSets, letters, locate, logSet, nf, range, removeSet, setComment, setCount, side, skipRest, suggest, swapExercise, toggleWatch, unitOf, usedWeights, watchMs, whyText, type Draft } from './logic'
+import { Pick } from './pick'
 import { beep, keepAwake, unlockSound } from './sound'
-import type { Exercise, Session, SessionItem, SetRec } from './types'
+import type { ExConfig, Exercise, Session, SessionItem, SetRec } from './types'
 import { Chips, Danger, H, Hold, mmss, Sheet, ui, useNow } from './ui'
 
 const save = (s: Session) => ui.store.put('sessions', s)
@@ -76,6 +77,7 @@ export function Work({ id }: { id: string }) {
 }
 function Elapsed({ from }: { from: number }) { return <span class="mut num">{Math.floor((useNow(5000) - from) / 60000)} min</span> }
 
+const stepOf = (f: 'weight' | 'amount' | 'secs', e: ExConfig) => (f === 'weight' ? e.step : f === 'amount' && e.measure === 'time' ? 5 : 1)
 interface ItemProps { s: Session; t: SessionItem; goal: number; label: string }
 function Line({ s, t, goal, label }: ItemProps) {
   const done = t.sets.length >= goal, d = draftOf(s, t)
@@ -93,15 +95,15 @@ function Now({ s, t, goal, label }: ItemProps) {
   const e = t.ex, d = draftOf(s, t), prev = last(s, t), watching = s.watch?.item === t.id
   const goalText = [fmtGoal(t, e), t.note].filter(Boolean).join(' · ')
   const bump = (f: 'weight' | 'amount' | 'secs', dir: number) => {
-    const step = f === 'weight' ? e.step : f === 'amount' && e.measure === 'time' ? 5 : 1
+    const step = stepOf(f, e)
     const now = draftOf(session(s.id), t)
     setDraft(t, { [f]: Math.max(f === 'secs' ? 1 : 0, Math.round(((now[f] ?? 0) + dir * step) * 100) / 100) })
   }
   const step = (f: 'weight' | 'amount' | 'secs', value: string, unit: string, name: string) => (
     <div class="stp num">
       <Hold label={`${name}: mniej`} text="−" onStep={() => bump(f, -1)} />
-      <button class="v" aria-label={`${name}: wybierz`} onClick={() => ui.open(() => <Pick title={name} unit={unit} value={d[f] ?? null} step={f === 'weight' ? e.step : f === 'amount' && e.measure === 'time' ? 5 : 1} zero={f !== 'secs'}
-        used={f === 'weight' ? [...prev, ...t.sets].flatMap((x) => x.weight ?? []) : []} onPick={(v) => { setDraft(t, { [f]: v }); ui.close() }} />)}>{value}<small>{unit}</small></button>
+      <button class="v" aria-label={`${name}: wybierz`} onClick={() => ui.open(() => <Pick title={name} unit={unit} value={d[f] === null || d[f] === undefined ? null : { min: d[f], max: d[f] }} step={stepOf(f, e)} weight={f === 'weight'} min={f === 'secs' ? 0.01 : 0}
+        used={f === 'weight' ? usedWeights(ui.store.data, s.clientId, t.exId, e) : []} onPick={(v) => { setDraft(t, { [f]: v.min }); ui.close() }} />)}>{value}<small>{unit}</small></button>
       <Hold label={`${name}: więcej`} text="+" onStep={() => bump(f, 1)} />
     </div>
   )
@@ -157,25 +159,6 @@ function RestBar({ s }: { s: Session }) {
 }
 
 /* ---- arkusze ---- */
-function Pick({ title, unit, value, step, zero, used, onPick }: { title: string; unit: string; value: number | null; step: number; zero: boolean; used: number[]; onPick: (v: number) => void }) {
-  const [text, setText] = useState('')
-  const base = value ?? 0, lo = base > step * 12 ? base - step * 12 : zero ? 0 : step
-  const grid = Array.from({ length: 30 }, (_, i) => Math.round((lo + i * step) * 100) / 100)
-  const field = useRef<HTMLInputElement>(null)
-  const read = (v: string) => { const n = Number(v.trim().replace(',', '.')); return v.trim() && n >= (zero ? 0 : 0.01) && n < 10000 ? n : null }
-  const cell = (n: number) => <button key={n} aria-pressed={n === value} onClick={() => onPick(n)}>{nf(n)}</button>
-  const uniq = [...new Set(used)].sort((a, b) => a - b)
-  return (
-    <Sheet title={`${title}, ${unit}`}>
-      {!!uniq.length && <div><span class="lab">Używane ostatnio</span><div class="grid num">{uniq.map(cell)}</div></div>}
-      <div class="grid num">{grid.map(cell)}</div>
-      <form class="two" onSubmit={(e) => { e.preventDefault(); const n = read(field.current!.value); if (n !== null) onPick(n) }}>
-        <input ref={field} inputMode="decimal" placeholder="Inna wartość" aria-label="Inna wartość" value={text} onInput={(e) => setText(e.currentTarget.value)} />
-        <button class="btn fit" disabled={read(text) === null}>OK</button>
-      </form>
-    </Sheet>
-  )
-}
 const REASONS = ['Ból lub kontuzja', 'Złe samopoczucie', 'Zła technika', 'Za duży ciężar', 'Niewygodne ćwiczenie', 'Brak czasu']
 function Why({ value, onValue }: { value: string; onValue: (v: string) => void }) {
   const parts = value.split(', ').filter(Boolean)
@@ -205,7 +188,8 @@ export function SetSheet({ id, item, set, n }: { id: string; item: string; set: 
   const patch = (p: Partial<SetRec>) => save(editSet(session(id), item, set, p)), e = t.ex
   const self = () => ui.open(() => <SetSheet id={id} item={item} set={set} n={n} />)
   const field = (f: 'weight' | 'amount' | 'secs', label: string, unit: string, text: string) => (
-    <button class="btn s" onClick={() => ui.open(() => <Pick title={label} unit={unit} value={x[f] ?? null} step={f === 'weight' ? e.step : 1} zero={f !== 'secs'} used={[]} onPick={(v) => { patch({ [f]: v }); self() }} />)}>{text}</button>
+    <button class="btn s" onClick={() => ui.open(() => <Pick title={label} unit={unit} value={x[f] === null || x[f] === undefined ? null : { min: x[f], max: x[f] }} step={stepOf(f, e)} weight={f === 'weight'} min={f === 'secs' ? 0.01 : 0}
+      used={f === 'weight' ? usedWeights(ui.store.data, session(id).clientId, t.exId, e) : []} onPick={(v) => { patch({ [f]: v.min }); self() }} />)}>{text}</button>
   )
   return (
     <Sheet title={`Popraw serię ${n}`}>

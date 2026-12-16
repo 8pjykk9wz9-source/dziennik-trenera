@@ -63,6 +63,22 @@ export function lastSets(data: Data, clientId: string, exId: string, ex: ExConfi
   return []
 }
 
+/** Ciężary, których ta osoba używała w tym ćwiczeniu, od najdawniejszego. */
+export function usedWeights(data: Data, clientId: string, exId: string, ex: ExConfig, max = 5): number[] {
+  const out: number[] = []
+  for (const s of alive(data.sessions).filter((x) => x.clientId === clientId).sort((a, b) => b.startedAt - a.startedAt)) for (const t of s.blocks.flatMap((b) => b.items)) {
+    if (t.exId !== exId || t.ex.weight !== ex.weight || t.ex.unit !== ex.unit) continue
+    for (const x of [...t.sets].reverse()) if (x.weight !== null && x.amount > 0 && !out.includes(x.weight)) out.push(x.weight)
+    if (out.length >= max) break
+  }
+  return out.slice(0, max).reverse()
+}
+/** Zakresy kafelków. Ciężar: okrągłe progi od zera (np. 60–77,5 co 2,5). Reszta: po 15 wartości, żeby „8–12” było na jednym ekranie. */
+const span = (step: number, weight: boolean) => (!weight ? 15 : step !== 5 && Number.isInteger(step / 1.25) ? 8 : 10)
+export const segment = (v: number, step: number, weight: boolean) => Math.max(0, Math.floor((v - (weight ? 0 : step)) / (step * span(step, weight)) + 1e-9))
+export const segments = (k: number, step: number, weight: boolean) =>
+  Array.from({ length: span(step, weight) }, (_, i) => Math.round((k * span(step, weight) + i + (weight ? 0 : 1)) * step * 100) / 100)
+
 export interface Draft { amount: number; secs: number; weight: number | null; rir?: number }
 /** Podpowiedź, nie wynik: najpierw dzisiejsza seria, potem cel z planu, na końcu ostatni trening. Z zakresu bierze dolną wartość. */
 export function suggest(t: SessionItem, last: SetRec[]): Draft {

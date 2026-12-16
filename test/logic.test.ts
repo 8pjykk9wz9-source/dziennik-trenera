@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addToPlan, dropItem, editItem, newTemplate, removeItem, strayPlan, joinPrev, moveItem, newPlan, setSection, stale, whyText, sessionText, addExercise, editSet, finish, findExercises, fmtSets, hasTimer, lastSets, locate, logSet, progress, removeSet, startSession, skipRest, suggest, swapExercise, toggleWatch, trendOf, watchMs } from '../src/logic'
+import { segment, segments, usedWeights, addToPlan, dropItem, editItem, newTemplate, removeItem, strayPlan, joinPrev, moveItem, newPlan, setSection, stale, whyText, sessionText, addExercise, editSet, finish, findExercises, fmtSets, hasTimer, lastSets, locate, logSet, progress, removeSet, startSession, skipRest, suggest, swapExercise, toggleWatch, trendOf, watchMs } from '../src/logic'
 import type { Session } from '../src/types'
 import { catList, catName, hue, moveCat, toCat } from '../src/cats'
 import { data, ex } from './fixtures'
@@ -208,6 +208,11 @@ describe('układanie treningu', () => {
     expect(strayPlan(d)).toEqual({ ...d.plans.p, clientId: 'k' }); d.clients.x = other; expect(strayPlan(d)).toBeNull()
     d.sessions[s.id] = s; expect(strayPlan(d)?.clientId).toBe('k'); d.sessions.x = { ...s, id: 'x', clientId: 'x' }; expect(strayPlan(d)).toBeNull()
     delete d.sessions.x; d.plans.p = strayPlan(d)!; expect(strayPlan(d)).toBeNull(); d.plans = { t: newTemplate('T', s) }; expect(strayPlan(d)).toBeNull()
+  })
+  it('kafelki: najwyżej 15 naraz, a właściwy zakres zawiera każdą wartość z kroku', () => {
+    expect(segments(segment(72.5, 2.5, true), 2.5, true)).toEqual([60, 62.5, 65, 67.5, 70, 72.5, 75, 77.5]); expect(segments(segment(12, 1, false), 1, false).slice(7, 12)).toEqual([8, 9, 10, 11, 12])
+    for (const step of [0.5, 1, 1.25, 2, 2.5, 5]) for (const w of [true, false]) for (let i = w ? 0 : 1; i < 200; i++) { const v = Math.round(i * step * 100) / 100, s = segments(segment(v, step, w), step, w); expect(s).toContain(v); expect(s.length).toBeLessThanOrEqual(15) }
+    const { d, s } = past(0); d.sessions[s.id] = s; expect(usedWeights(d, 'k', 'a', d.exercises.a!)).toEqual([70, 72.5]); expect(usedWeights(d, 'inny', 'a', d.exercises.a!)).toEqual([]); expect(usedWeights(d, 'k', 'a', { ...d.exercises.a!, unit: 'lbs' })).toEqual([])
   })
   it('podpowiada tylko ćwiczenia nierobione od trzech tygodni', () => {
     const { d, s } = past(0); d.sessions[s.id] = s; const day = 86400000
