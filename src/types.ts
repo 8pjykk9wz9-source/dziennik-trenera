@@ -18,7 +18,8 @@ export interface Block<T> { section: string; sets: Range; rest: number; items: T
 export interface Plan extends Doc { name: string; title: string; order: number; blocks: Block<PlanItem>[] }
 
 export interface SetRec { id: string; amount: number; secs?: number; weight: number | null; rir?: number; at: number; by: string }
-export interface SessionItem extends PlanItem { id: string; ex: ExConfig; sets: SetRec[] }
+/** note: uwaga z planu, comment: uwaga trenera z tego treningu. */
+export interface SessionItem extends PlanItem { id: string; ex: ExConfig; sets: SetRec[]; comment?: string }
 export interface Session extends Doc {
   clientId: string; planId: string; name: string; title: string
   startedAt: number; endedAt: number; blocks: Block<SessionItem>[]

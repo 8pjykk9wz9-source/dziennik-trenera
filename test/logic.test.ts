@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addExercise, editSet, finish, findExercises, fmtSets, hasTimer, lastSets, locate, logSet, removeSet, startSession, suggest, toggleWatch, watchMs } from '../src/logic'
+import { addExercise, editSet, finish, findExercises, fmtSets, hasTimer, lastSets, locate, logSet, removeSet, startSession, skipRest, suggest, swapExercise, toggleWatch, watchMs } from '../src/logic'
 import type { Session } from '../src/types'
 import { data, ex } from './fixtures'
 
@@ -113,4 +113,16 @@ it('stoper: pauza nie liczy się do czasu, a ustawienie ćwiczenia go wyłącza'
   expect(watchMs(w, 99000)).toBe(10000)
   w = toggleWatch(w, 99000); expect(watchMs(w, 104000)).toBe(15000)
   expect([hasTimer(ex('a', { measure: 'time' })), hasTimer(ex('a', { measure: 'time', timer: false })), hasTimer(ex('a'))]).toEqual([true, false, false])
+})
+it('pomija resztę serii i przechodzi dalej, a zapisane zostają', () => {
+  let s = startSession(data(), 'k', data().plans.p!, 0); const [a, b] = items(s).map((t) => t.id) as [string, string]
+  s = skipRest(log(s, a, 70, 8), a); expect(s.cur).toBe(b); expect(items(s)[0]!.sets.length).toBe(1)
+  s = log(s, b, 20, 6); expect(s.rest).not.toBeNull(); expect(s.cur).toBe(b)
+  expect(items(finish(skipRest(startSession(data(), 'k', data().plans.p!, 0), a), 5))).toEqual([])
+})
+it('zamienia ćwiczenie: przed pierwszą serią w miejscu, potem zostawia zrobione serie', () => {
+  const s = startSession(data(), 'k', data().plans.p!, 0), a = items(s)[0]!.id, e = ex('nowe')
+  const clean = swapExercise(s, a, e); expect(items(clean).map((t) => t.exId)).toEqual(['nowe', 'b', 'c']); expect(items(clean)[0]!.load).toBeNull(); expect(items(clean)[0]!.amount).toEqual({ min: 8, max: 12 })
+  const half = swapExercise(log(s, a, 70, 8), a, e); expect(items(half).map((t) => [t.exId, t.sets.length, t.goal])).toEqual([['a', 1, 1], ['nowe', 0, 1], ['b', 0, undefined], ['c', 0, undefined]])
+  expect(half.cur).toBe(items(half)[1]!.id)
 })

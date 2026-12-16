@@ -4,7 +4,7 @@ import { registerSW } from 'virtual:pwa-register'
 import { Account, cloudText, CloudStatus, startSync } from './account'
 import { hue } from './cats'
 import { ExerciseList, openForm } from './exercises'
-import { alive, fmtSets, letters, setCount, side, startSession, uid } from './logic'
+import { alive, fmtSets, letters, sessionText, setCount, side, startSession, uid } from './logic'
 import { Store } from './store'
 import type { Plan } from './types'
 import { Danger, H, mmss, Sheet, ui, useNow } from './ui'
@@ -123,6 +123,7 @@ function ClientView({ id }: { id: string }) {
 function SessionView({ id }: { id: string }) {
   const s = ui.store.data.sessions[id]!, c = ui.store.data.clients[s.clientId], lt = letters(s)
   const back = () => ui.go({ v: 'client', id: s.clientId })
+  const copy = async () => { try { await navigator.clipboard.writeText(sessionText(s)); ui.say('Skopiowano. Wklej w notatkach') } catch { ui.say('Nie udało się skopiować') } }
   return (
     <>
       <header><button class="ic" onClick={back} aria-label="Wróć">‹</button><h1 class="mid">{s.name} · {c?.name}</h1></header>
@@ -134,13 +135,14 @@ function SessionView({ id }: { id: string }) {
             {b.items.map((t, j) => (
               <div class="card" key={t.id}>
                 <span class="lt c" style={H(hue(t.ex.cat))}>{lt[i]}{j + 1}</span>
-                <span><b>{t.ex.name}</b><small>{fmtSets(t.sets, t.ex)}{side(t.ex)}</small>
+                <span><b>{t.ex.name}</b><small>{fmtSets(t.sets, t.ex)}{side(t.ex)}</small>{t.comment && <small>„{t.comment}”</small>}
                   <span class="sets num">{t.sets.map((x, n) => <button key={x.id} aria-label={`Popraw serię ${n + 1}: ${t.ex.name}`} onClick={() => ui.open(() => <SetSheet id={id} item={t.id} set={x.id} n={n + 1} />)}>{fmtSets([x], t.ex)}{x.rir !== undefined && ` · RIR ${x.rir}`}</button>)}</span>
                 </span>
               </div>
             ))}
           </section>
         ))}
+        <button class="btn s" onClick={copy}>Kopiuj jako tekst</button>
         <Danger label="Usuń z historii" onConfirm={() => { ui.store.remove('sessions', id); back() }} />
       </main>
     </>

@@ -115,6 +115,26 @@ export const editSet = (s: Session, itemId: string, setId: string, patch: Partia
 export const removeSet = (s: Session, itemId: string, setId: string) =>
   mapItem({ ...s, gone: [...(s.gone ?? []), setId] }, itemId, (t) => ({ ...t, sets: t.sets.filter((x) => x.id !== setId) }))
 
+/** Kończy ćwiczenie na zapisanych dotąd seriach. Dopisanie kolejnej nadal jest możliwe. */
+export function skipRest(s: Session, itemId: string): Session {
+  const at = locate(s, itemId)
+  if (!at) return s
+  const next = mapItem(s, itemId, (t) => ({ ...t, goal: t.sets.length }))
+  return { ...next, cur: s.cur === itemId ? nextItem(next, at.i, at.j) : s.cur, watch: s.watch?.item === itemId ? null : s.watch }
+}
+/** Zamiana w trakcie: zapisane serie zostają przy starym ćwiczeniu, a nowe przejmuje resztę. Ciężaru nie przenosimy. */
+export function swapExercise(s: Session, itemId: string, e: Exercise): Session {
+  const at = locate(s, itemId)
+  if (!at) return s
+  const { t, b } = at, same = t.ex.measure === e.measure
+  const fields = { exId: e.id, ex: configOf(e), amount: same ? t.amount : null, secs: same ? t.secs : undefined, load: null, note: '' }
+  if (!t.sets.length) return { ...mapItem(s, itemId, (x) => ({ ...x, ...fields })), cur: itemId, watch: null }
+  const item: SessionItem = { ...fields, id: uid(), sets: [], goal: Math.max(1, goalOf(b, t) - t.sets.length) }
+  const items = b.items.flatMap((x) => (x.id === itemId ? [{ ...x, goal: x.sets.length }, item] : [x]))
+  return { ...s, blocks: s.blocks.map((x, i) => (i === at.i ? { ...x, items } : x)), cur: item.id, watch: null }
+}
+export const setComment = (s: Session, itemId: string, comment: string) => mapItem(s, itemId, (t) => ({ ...t, comment }))
+
 export function startSession(data: Data, clientId: string, plan: Plan | null, now: number): Session {
   const blocks = (plan?.blocks ?? []).map((b) => ({
     ...b, items: b.items.flatMap((p): SessionItem[] => {
@@ -146,6 +166,20 @@ export const setCount = (s: Session) => s.blocks.reduce((a, b) => a + b.items.re
 export function letters(s: { blocks: { section: string }[] }): string[] {
   const n: Record<string, number> = {}
   return s.blocks.map((b) => String.fromCharCode(65 + (n[b.section] = (n[b.section] ?? -1) + 1) % 26))
+}
+/** Trening jako tekst, w układzie podobnym do notatek trenera. */
+export function sessionText(s: Session): string {
+  const lt = letters(s), out = [`${s.name} ${s.title}`.trim(), `${new Date(s.startedAt).toLocaleDateString('pl-PL')} · ${Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000))} min`]
+  s.blocks.forEach((b, i) => {
+    out.push('')
+    if (b.section && b.section !== s.blocks[i - 1]?.section) out.push(b.section, '')
+    b.items.forEach((t, j) => {
+      const rir = t.sets.some((x) => x.rir !== undefined) ? ` (RIR ${t.sets.map((x) => x.rir ?? '–').join(', ')})` : ''
+      out.push(`${lt[i]}${j + 1} ${t.ex.name}: ${fmtSets(t.sets, t.ex)}${t.ex.perSide ? ' na stronę' : ''}${rir}`)
+      if (t.comment?.trim()) out.push(`   ${t.comment.trim()}`)
+    })
+  })
+  return out.join('\n')
 }
 export function findExercises(data: Data, q: string, cat = ''): Exercise[] {
   const words = norm(q).split(/\s+/).filter(Boolean)

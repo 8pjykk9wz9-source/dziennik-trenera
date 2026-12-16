@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { hue } from './cats'
 import { ExerciseList, openForm } from './exercises'
-import { addExercise, alive, editSet, finish, fmtGoal, fmtSets, fmtWeight, goalOf, hasTimer, lastSets, letters, locate, logSet, nf, range, removeSet, setCount, side, suggest, toggleWatch, unitOf, watchMs, type Draft } from './logic'
+import { addExercise, alive, editSet, finish, fmtGoal, fmtSets, fmtWeight, goalOf, hasTimer, lastSets, letters, locate, logSet, nf, range, removeSet, setComment, setCount, side, skipRest, suggest, swapExercise, toggleWatch, unitOf, watchMs, type Draft } from './logic'
 import { beep, keepAwake, unlockSound } from './sound'
 import type { Exercise, Session, SessionItem, SetRec } from './types'
 import { Chips, Danger, H, Hold, mmss, Sheet, ui, useNow } from './ui'
@@ -80,9 +80,9 @@ function Line({ s, t, goal, label }: ItemProps) {
     <div class={`it${done ? ' ok' : ''}`}>
       <button class="o" onClick={() => save({ ...s, cur: t.id, watch: null })}>
         <span class="lt c" style={H(hue(t.ex.cat))}>{label}</span>
-        <span><b>{t.ex.name}</b><small>{t.sets.length ? fmtSets(t.sets, t.ex) : `${fmtSets([{ ...d, id: '', at: 0, by: '' }], t.ex)}${side(t.ex)}`}{t.note && ` · ${t.note}`}</small></span>
+        <span><b>{t.ex.name}</b><small>{t.sets.length ? fmtSets(t.sets, t.ex) : `${fmtSets([{ ...d, id: '', at: 0, by: '' }], t.ex)}${side(t.ex)}`}{t.note && ` · ${t.note}`}{t.comment && ` · „${t.comment}”`}</small></span>
       </button>
-      <button class="q num" aria-label={`Zapisz serię: ${t.ex.name}`} onClick={() => log(s.id, t.id)}><i>{done ? '✓' : `${t.sets.length}/${goal}`}</i></button>
+      <button class="q num" aria-label={`Zapisz serię: ${t.ex.name}`} onClick={() => log(s.id, t.id)}><i>{done ? (t.sets.length ? '✓' : '–') : `${t.sets.length}/${goal}`}</i></button>
     </div>
   )
 }
@@ -104,7 +104,8 @@ function Now({ s, t, goal, label }: ItemProps) {
   )
   return (
     <div class="now c" style={H(hue(e.cat))}>
-      <div class="t"><span class="lt">{label}</span><span><b>{e.name}</b>{goalText && <small>cel {goalText}</small>}</span></div>
+      <div class="t"><span class="lt">{label}</span><span><b>{e.name}</b>{goalText && <small>cel {goalText}</small>}{t.comment && <small>„{t.comment}”</small>}</span>
+        <button class="ic" aria-label="Opcje ćwiczenia" onClick={() => ui.open(() => <ItemSheet id={s.id} item={t.id} />)}>⋯</button></div>
       {!!prev.length && <p class="last">Ostatnio <b>{fmtSets(prev, e)}</b></p>}
       {e.weight !== 'none' && step('weight', d.weight === null ? '—' : `${e.weight === 'added' ? '+' : ''}${nf(d.weight)}`, e.weight === 'perHand' ? `${e.unit} / rękę` : e.unit, 'Ciężar')}
       {watching ? <StopWatch s={s} /> : step('amount', nf(d.amount), unitOf(e) + side(e), e.measure === 'time' ? 'Czas' : e.measure === 'distance' ? 'Dystans' : 'Powtórzenia')}
@@ -188,6 +189,34 @@ export function SetSheet({ id, item, set, n }: { id: string; item: string; set: 
       <div><span class="lab">RIR</span><Chips options={[[-1, 'brak'], [0, '0'], [1, '1'], [2, '2'], [3, '3'], [4, '4']]} value={x.rir ?? -1} onPick={(r) => patch({ rir: r < 0 ? undefined : r })} /></div>
       <button class="btn" onClick={() => ui.close()}>Gotowe</button>
       <button class="btn d" onClick={() => { const before = session(id); save(removeSet(before, item, set)); ui.close(); ui.say('Usunięto serię', () => { const now = session(id); save({ ...now, blocks: before.blocks }) }) }}>Usuń serię</button>
+    </Sheet>
+  )
+}
+function ItemSheet({ id, item }: { id: string; item: string }) {
+  const at = locate(session(id), item)
+  if (!at) return <Sheet title="Ćwiczenie usunięte">{null}</Sheet>
+  const { t, b } = at
+  const skip = () => { const before = session(id); save(skipRest(before, item)); ui.close(); ui.say(t.sets.length ? 'Zakończono ćwiczenie' : 'Pominięto ćwiczenie', () => { const now = session(id); save({ ...now, blocks: before.blocks, cur: before.cur }) }) }
+  return (
+    <Sheet title={t.ex.name}>
+      <label><span class="lab">Uwaga z dzisiaj</span><textarea rows={2} value={t.comment ?? ''} onInput={(e) => save(setComment(session(id), item, e.currentTarget.value))} /></label>
+      <button class="btn" onClick={() => ui.close()}>Gotowe</button>
+      <button class="btn s" onClick={() => ui.open(() => <SwapSheet id={id} item={item} />)}>Zamień na inne ćwiczenie</button>
+      {t.sets.length < goalOf(b, t) && <button class="btn s" onClick={skip}>{t.sets.length ? 'Nie rób więcej serii' : 'Pomiń ćwiczenie'}</button>}
+    </Sheet>
+  )
+}
+function SwapSheet({ id, item }: { id: string; item: string }) {
+  const s = session(id)
+  const swap = (e: Exercise) => {
+    const before = session(id)
+    for (const k of drafts.keys()) if (k.startsWith(`${item}:`)) drafts.delete(k)
+    save(swapExercise(before, item, e)); ui.close()
+    ui.say('Zamieniono ćwiczenie', () => save({ ...session(id), blocks: before.blocks, cur: before.cur }))
+  }
+  return (
+    <Sheet title="Zamień na">
+      <ExerciseList onPick={swap} onNew={(e) => openForm(e, true, swap)} extra={(e) => fmtSets(lastSets(ui.store.data, s.clientId, e.id, e), e)} />
     </Sheet>
   )
 }

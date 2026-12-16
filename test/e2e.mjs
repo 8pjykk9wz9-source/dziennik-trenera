@@ -56,6 +56,15 @@ try {
   await btn('Od nowa').click(); assert.match(await clock(), /^0:00/); await btn('Cofnij').click(); assert.equal(await clock(), held)
   await btn('Od nowa').click(); await page.waitForTimeout(1200); await btn('Pauza').click(); await page.waitForTimeout(1500); await btn('Wznów').click(); await page.waitForTimeout(900); await save().click()
   await page.getByText(/Zapisano: 4 kg na rękę × 2 s/).waitFor(); await page.waitForTimeout(520)
+  // uwaga, pominięcie z cofnięciem i zamiana ćwiczenia
+  const menu = () => page.getByRole('button', { name: 'Opcje ćwiczenia' }).click(), now = () => page.locator('.now b').first().innerText()
+  await page.locator('.it .o', { hasText: 'Push up drop and catch' }).click(); await menu(); await page.getByLabel('Uwaga z dzisiaj').fill('lekko bez bólu'); await shot(page, '6c-opcje'); await btn('Gotowe').click()
+  await page.locator('.now', { hasText: '„lekko bez bólu”' }).waitFor()
+  await page.locator('.it .o', { hasText: 'Single leg ecc do boxa' }).click(); await menu(); await btn('Pomiń ćwiczenie').click(); assert.doesNotMatch(await now(), /Single leg ecc/)
+  await btn('Cofnij').click(); assert.match(await now(), /Single leg ecc/); await menu(); await btn('Pomiń ćwiczenie').click()
+  await page.locator('.it .o', { hasText: 'Overhead side bend' }).click(); await menu(); await btn('Zamień na inne ćwiczenie').click(); await page.getByLabel('Szukaj ćwiczenia').fill('arnold'); await page.getByRole('button', { name: /^Arnold OHP/ }).click()
+  assert.match(await now(), /Arnold OHP/); assert.equal(await page.getByText('Overhead side bend').count(), 0); await shot(page, '6d-zamiana')
+  await page.getByRole('button', { name: 'Ciężar: więcej' }).click(); await page.waitForTimeout(700)
   // nowe ćwiczenie w trakcie
   await page.getByRole('button', { name: '+ Ćwiczenie' }).click(); assert.ok((await page.locator('.sheet .chips:not(.w)').boundingBox()).height >= 44, 'pasek partii jest zgnieciony')
   await page.getByLabel('Szukaj ćwiczenia').fill('Test ławki'); await shot(page, '7-dodaj')
@@ -70,6 +79,9 @@ try {
   await page.getByText(/serie: /).waitFor(); assert.equal(await page.locator('.toast').count(), 0); await shot(page, '9-historia')
   const before = await page.locator('main').innerText()
   assert.match(before, /BB bench press\n75 kg × 5, 5 pow\./); assert.match(before, /20 lbs × 12, 12 pow\./); assert.match(before, /4 × 3 s, 4 × 3 s/)
+  assert.match(before, /„lekko bez bólu”/); assert.doesNotMatch(before, /Single leg ecc|Overhead side bend/); assert.match(before, /Arnold OHP/)
+  await page.evaluate(() => { navigator.clipboard.writeText = async (t) => { window.copied = t } }); await btn('Kopiuj jako tekst').click(); await page.getByText(/Skopiowano/).waitFor()
+  const text = await page.evaluate(() => window.copied); assert.match(text, /^#35 Bench press, łapy\n/); assert.match(text, /\nmain\n\nA1 BB bench press: 75 kg × 5, 5 pow\.\n/); console.log(text)
   // zmiana nazwy nie rusza historii; drugi trening podpowiada ostatnie wyniki
   await page.getByRole('button', { name: 'Wróć' }).click(); await page.getByRole('button', { name: 'Wróć' }).click()
   await page.getByRole('button', { name: 'Ćwiczenia', exact: true }).click(); await page.getByLabel('Szukaj ćwiczenia').fill('bench press'); await shot(page, '10-cwiczenia')
