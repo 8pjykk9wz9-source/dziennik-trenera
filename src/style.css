@@ -80,7 +80,7 @@ select{width:100%;min-height:48px;border:0;border-radius:14px;background:var(--p
 .ask{display:grid;gap:8px;border-radius:18px;background:var(--pl);padding:14px;grid-template-columns:minmax(0,1fr)}.ask .lab{margin:4px 0 0}.ask label .lab{margin-bottom:8px}.ask :is(.chip,.grid button,textarea,select,.btn.s):not([aria-pressed=true]){background:var(--pl2)}.ask b{overflow-wrap:anywhere}
 .after{display:flex;gap:12px;align-items:center;background:var(--pl);border-radius:18px;padding:12px 14px}.after>div{flex:1}.after small{display:block;overflow-wrap:anywhere}.after .chip{background:var(--pl2)}
 .yn{display:flex;align-items:center;gap:12px}.yn>:first-child{flex:1}.yn .chips{flex:none;flex-wrap:nowrap}
-.row>.tag{flex:none}.tag{border-radius:99px;padding:3px 10px;font-size:13px;font-weight:650;background:var(--pl2)}.tag.active{background:light-dark(#ffd9dd,#5a1620);color:light-dark(#8f0f1f,#ffc2c9)}.tag.done{color:var(--mut)}
+.row>span.tag:last-child{flex:none}.tag{border-radius:99px;padding:3px 10px;font-size:13px;font-weight:650;background:var(--pl2)}.tag.active{background:light-dark(#ffd9dd,#5a1620);color:light-dark(#8f0f1f,#ffc2c9)}.tag.done{color:var(--mut)}
 /* Komputer */
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media (hover:hover){.row:is(button):not(.c):hover,.chip[aria-pressed=false]:hover{background:var(--pl2)}tbody tr:hover{background:var(--pl)}}
