@@ -73,10 +73,9 @@ export function AfterCard({ s }: { s: Session }) {
 }
 
 const OPTIONS = Object.entries(STATUS) as [InjuryStatus, string][]
-export const openNewInjury = (id: string) => ui.open(() => <InjurySheet id={id} />)
+const openNewInjury = (id: string) => ui.open(() => <InjurySheet id={id} />)
 export function Injuries({ id }: { id: string }) {
   const list = injuriesOf(client(id))
-  if (!list.length) return null
   return (
     <section class="stk">
       <div class="bar"><h2>Kontuzje</h2><button class="chip" aria-label="Dodaj kontuzję" onClick={() => openNewInjury(id)}>+ Dodaj</button></div>

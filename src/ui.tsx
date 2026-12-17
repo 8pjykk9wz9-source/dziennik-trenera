@@ -1,5 +1,5 @@
 import type { ComponentChildren, VNode } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Store } from './store'
 
 export type View = { v: 'home' } | { v: 'lib' } | { v: 'plans' } | { v: 'client'; id: string } | { v: 'work'; id: string } | { v: 'sess'; id: string } | { v: 'plan'; id: string } | { v: 'sum'; id: string }
@@ -64,6 +64,8 @@ const arrive = () => {
 addEventListener('popstate', arrive)
 addEventListener('hashchange', arrive)
 
+/** Nagłówek z nazwiskiem. Długie jest mniejsze, żeby nie zabierało miejsca na trening. */
+export const Name = ({ text }: { text: string }) => <h1 class={text.length > 20 ? 'mid long' : 'mid'}>{text}</h1>
 export const date = (t: number) => new Date(t).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' })
 /** Data treningu. „ok.” przy treningach z notatek, których dokładnej daty nie znamy. */
 export const when = (t: number, approx?: boolean) => `${approx ? 'ok. ' : ''}${date(t)}`
@@ -75,6 +77,13 @@ export function useNow(ms = 500) {
 }
 export const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 export const H = (h: number) => ({ '--h': h }) as Record<string, number>
+
+/** Komunikat tuż pod nagłówkiem: nie zasłania powrotu, nazwiska ani przycisków na dole. Nagłówek rośnie przy długim nazwisku, dlatego mierzymy go. */
+export function ToastBar() {
+  const el = useRef<HTMLDivElement>(null), t = ui.toast
+  useLayoutEffect(() => { const h = document.querySelector('header'); if (el.current && h) el.current.style.top = `${h.getBoundingClientRect().bottom + 2}px` })
+  return t && <div class="toast" role="status" ref={el}><span>{t.text}</span>{t.undo && <button onClick={() => { ui.toast = null; t.undo?.(); ui.notify() }}>Cofnij</button>}</div>
+}
 
 /** hold: stuknięcie obok nie zamyka, bo coś by przepadło. foot: pasek pod przewijaną treścią. onClose: dokąd wrócić zamiast zamknięcia. */
 export function Sheet({ title, children, foot, hold, onClose = () => ui.close() }: { hold?: boolean; title: string; children: ComponentChildren; foot?: ComponentChildren; onClose?: () => void }) {
@@ -112,6 +121,10 @@ export function Chips<T extends string | number>({ options, value, onPick }: { o
       ))}
     </div>
   )
+}
+/** Zwarty przełącznik: wszystkie możliwości w jednej ramce. */
+export function Switch<T extends string | number>({ options, value, onPick }: { options: [T, string][]; value: T; onPick: (v: T) => void }) {
+  return <div class="sw" style={{ '--n': options.length }}>{options.map(([k, n]) => <button type="button" key={k} aria-pressed={k === value} onClick={() => onPick(k)}>{n}</button>)}</div>
 }
 /** Przytrzymanie plusa lub minusa zmienia wartość dalej. */
 export function Hold({ label, text, onStep }: { label: string; text: string; onStep: () => void }) {

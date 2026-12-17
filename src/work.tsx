@@ -5,8 +5,8 @@ import { addExercises, alive, closeCheck, editSet, finish, fmtGoal, fmtSets, fmt
 import { CheckForm } from './injury'
 import { Pick } from './pick'
 import { beep, keepAwake, unlockSound } from './sound'
-import type { ExConfig, Exercise, Session, SessionItem, SetRec } from './types'
-import { Chips, Danger, H, Hold, mmss, Sheet, ui, useNow } from './ui'
+import type { ExConfig, Exercise, Range, Session, SessionItem, SetRec } from './types'
+import { Chips, Danger, H, Hold, mmss, Name, Sheet, ui, useNow } from './ui'
 
 const save = (s: Session) => ui.store.put('sessions', s)
 const session = (id: string) => ui.store.data.sessions[id]!
@@ -38,26 +38,30 @@ function log(sid: string, itemId: string, zero = false) {
 }
 
 export function Work({ id }: { id: string }) {
-  const s = session(id), client = ui.store.data.clients[s.clientId], lt = letters(s), main = useRef<HTMLElement>(null), first = useRef(true)
+  const s = session(id), client = ui.store.data.clients[s.clientId], lt = letters(s), main = useRef<HTMLElement>(null), first = useRef(true), at = useRef<string | null>(null)
   useEffect(() => {
     const el = main.current?.querySelector('.now'), box = main.current
-    if (!el || !box) return
-    const r = el.getBoundingClientRect(), m = box.getBoundingClientRect()
-    if (r.top < m.top || r.bottom > m.bottom) el.scrollIntoView({ block: 'center', behavior: first.current ? 'instant' : 'smooth' })
+    if (!el || !box || ui.sheet) return
+    // Nad kartą zostaje miejsce na komunikat z „Cofnij”. Gdy cała karta się nie mieści, ważniejszy jest przycisk zapisu.
+    const r = el.getBoundingClientRect(), m = box.getBoundingClientRect(), free = m.height - r.height - 8, gap = Math.min(58, free)
+    const moved = at.current !== s.cur; at.current = s.cur
+    if (!moved && (r.bottom < m.top || r.top > m.bottom)) return // trener przewinął gdzie indziej
+    const by = free >= 0 ? r.top - m.top - gap : el.querySelector('.save')!.getBoundingClientRect().bottom - m.bottom + 8
+    if (free < 0 || by < 0 || r.bottom > m.bottom) box.scrollBy({ top: by, behavior: first.current ? 'instant' : 'smooth' })
     first.current = false
-  }, [s.cur])
+  }, [s.cur, s.watch?.item, setCount(s), !ui.sheet])
   return (
     <>
       <header>
         <button class="ic" onClick={() => ui.go({ v: 'home' })} aria-label="Wróć">‹</button>
-        <h1 class="mid">{client?.name ?? '?'}</h1><Elapsed from={s.startedAt} />
+        <Name text={client?.name ?? '?'} /><Elapsed from={s.startedAt} />
       </header>
       <main ref={main}>
         <p class="mut">{s.name} {s.title}</p>
         {!s.blocks.length && <section class="empty"><h2>Dodaj pierwsze ćwiczenie</h2><p>Ciężar podpowiem z ostatniego razu.</p></section>}
         {s.blocks.map((b, i) => (
           <section class="blk" key={b.items[0]!.id}>
-            <div class="bh"><b>{b.section !== s.blocks[i - 1]?.section ? b.section : ''}</b><span>{range(b.sets)} × {b.rest ? `· przerwa ${b.rest} s` : ''}</span></div>
+            <div class="bh"><b>{b.section !== s.blocks[i - 1]?.section ? b.section : ''}</b><span>serie: {range(b.sets)}{b.rest ? ` · przerwa ${b.rest} s` : ''}</span></div>
             {b.items.map((t, j) => {
               const p = { s, t, goal: goalOf(b, t), label: `${lt[i]}${j + 1}` }
               return s.cur === t.id ? <Now key={t.id} {...p} /> : <Line key={t.id} {...p} />
@@ -76,7 +80,7 @@ export function Work({ id }: { id: string }) {
     </>
   )
 }
-function Elapsed({ from }: { from: number }) { return <span class="mut num">{Math.floor((useNow(5000) - from) / 60000)} min</span> }
+function Elapsed({ from }: { from: number }) { return <span class="mut num el">{Math.floor((useNow(5000) - from) / 60000)} min</span> }
 
 const stepOf = (f: 'weight' | 'amount' | 'secs', e: ExConfig) => (f === 'weight' ? e.step : f === 'amount' && e.measure === 'time' ? 5 : 1)
 interface ItemProps { s: Session; t: SessionItem; goal: number; label: string }
@@ -94,7 +98,10 @@ function Line({ s, t, goal, label }: ItemProps) {
 }
 function Now({ s, t, goal, label }: ItemProps) {
   const e = t.ex, d = draftOf(s, t), prev = last(s, t), watching = s.watch?.item === t.id
-  const goalText = [fmtGoal(t, e), t.note].filter(Boolean).join(' · ')
+  const goalText = t.amount || t.load ? fmtGoal(t, e) : '', notes = [t.note, t.comment && `„${t.comment}”`].filter(Boolean).join(' · ')
+  const one = (r: Range | null, v: number | null) => (r ? r.min === r.max && r.min === v : v === null)
+  // Ostatnio dokładnie tyle, ile wynosi cel: jeden napis zamiast dwóch takich samych.
+  const same = !!t.amount && !!prev.length && prev.every((x) => one(t.amount, x.amount) && (e.weight === 'none' || one(t.load, x.weight)) && (e.measure !== 'repsTime' || x.secs === t.secs))
   const bump = (f: 'weight' | 'amount' | 'secs', dir: number) => {
     const step = stepOf(f, e)
     const now = draftOf(session(s.id), t)
@@ -110,24 +117,38 @@ function Now({ s, t, goal, label }: ItemProps) {
   )
   return (
     <div class="now c" style={H(hue(e.cat))}>
-      <div class="t"><span class="lt">{label}</span><span><b>{e.name}</b>{goalText && <small>cel {goalText}</small>}{t.comment && <small>„{t.comment}”</small>}</span>
+      <div class="t"><span class="lt">{label}</span><span><b>{e.name}</b></span>
         <button class="ic" aria-label="Opcje ćwiczenia" onClick={() => ui.open(() => <ItemSheet id={s.id} item={t.id} />)}>⋯</button></div>
-      {!!prev.length && <p class="last">Ostatnio <b>{fmtSets(prev, e)}</b></p>}
+      {(goalText || !!prev.length) && <p class="aim num">{goalText && !same && <span>Cel <b>{goalText}</b></span>}{!!prev.length && <span>{same ? 'Cel i ostatnio' : 'Ostatnio'} <b>{fmtSets(prev, e)}{same && side(e)}</b></span>}</p>}
+      {notes && <p class="aim">{notes}</p>}
       {e.weight !== 'none' && step('weight', d.weight === null ? '—' : `${e.weight === 'added' ? '+' : ''}${nf(d.weight)}`, e.weight === 'perHand' ? `${e.unit} / rękę` : e.unit, 'Ciężar')}
-      {watching ? <StopWatch s={s} /> : step('amount', nf(d.amount), unitOf(e) + side(e), e.measure === 'time' ? 'Czas' : e.measure === 'distance' ? 'Dystans' : 'Powtórzenia')}
+      {watching ? <StopWatch s={s} /> : <div class="two">{step('amount', nf(d.amount), unitOf(e) + side(e), e.measure === 'time' ? 'Czas' : e.measure === 'distance' ? 'Dystans' : 'Powtórzenia')}
+        {hasTimer(e) && <button class="tm" aria-label="Włącz stoper" onClick={() => { unlockSound(); save({ ...s, watch: { item: t.id, at: Date.now() } }) }}>
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="14" r="7.5" /><path d="M12 14V10M9.5 2.5h5M18.5 6.5l1 1" /></svg>Stoper</button>}</div>}
       {e.measure === 'repsTime' && step('secs', nf(d.secs), 's każde', 'Czas powtórzenia')}
-      {hasTimer(e) && !watching && <button class="last mid" onClick={() => { unlockSound(); save({ ...s, watch: { item: t.id, at: Date.now() } }) }}>Włącz stoper</button>}
       {e.rir && <div class="rir"><span>RIR</span>{[0, 1, 2, 3, 4].map((r) => <button key={r} aria-pressed={d.rir === r} onClick={() => setDraft(t, { rir: d.rir === r ? undefined : r })}>{r}</button>)}</div>}
       <div class="two"><button class="save" onClick={() => log(s.id, t.id)}>Zapisz serię {t.sets.length + 1}{t.sets.length < goal ? ` z ${goal}` : ''}</button>
         <button class="save nil fit" aria-label="Seria niewykonana, zapisz 0" onClick={() => log(s.id, t.id, true)}>0</button></div>
-      {whyText(t) && <p class="last">0 {unitOf(e)}: {whyText(t)}</p>}
-      {!!t.sets.length && <div class="sets num">{t.sets.map((x, n) => (
-        <button key={x.id} aria-label={`Popraw serię ${n + 1}`} onClick={() => ui.open(() => <SetSheet id={s.id} item={t.id} set={x.id} n={n + 1} />)}>{chip(x, t)}</button>
-      ))}</div>}
+      {whyText(t) && <p class="aim">0 {unitOf(e)}: {whyText(t)}</p>}
+      <SetButtons id={s.id} t={t} />
     </div>
   )
 }
-const chip = (x: SetRec, t: SessionItem) => `${fmtSets([x], t.ex)}${x.rir !== undefined ? ` · RIR ${x.rir}` : ''}`
+/** Zapisane serie jako „75 kg × [5] [5] pow.”: ciężar raz, a każda seria to przycisk do poprawienia. */
+export function SetButtons({ id, t, name = '' }: { id: string; t: SessionItem; name?: string }) {
+  const e = t.ex, groups: { w: number | null; list: [SetRec, number][] }[] = []
+  t.sets.forEach((x, n) => { const g = groups.at(-1); if (g && g.w === x.weight) g.list.push([x, n]); else groups.push({ w: x.weight, list: [[x, n]] }) })
+  if (!groups.length) return null
+  const unit = `${e.measure === 'repsTime' ? '' : unitOf(e)}${side(e)}`.trim()
+  return (
+    <span class="sets num">{groups.map((g) => (
+      <span key={g.list[0]![0].id}>{e.weight !== 'none' && g.w !== null && <i>{fmtWeight(nf(g.w), e)} ×</i>}
+        {g.list.map(([x, n]) => <button key={x.id} aria-label={`Popraw serię ${n + 1}${name}`} onClick={() => ui.open(() => <SetSheet id={id} item={t.id} set={x.id} n={n + 1} />)}>
+          {nf(x.amount)}{e.measure === 'repsTime' && ` × ${nf(x.secs ?? 0)} s`}{x.rir !== undefined && ` · RIR ${x.rir}`}</button>)}
+        {unit && <i>{unit}</i>}</span>
+    ))}</span>
+  )
+}
 function StopWatch({ s }: { s: Session }) {
   const now = useNow(250), w = s.watch!, set = (watch: Session['watch']) => save({ ...session(s.id), watch })
   return (
@@ -178,8 +199,10 @@ function WhySheet({ id, item, set, undo }: { id: string; item: string; set: stri
       <p class="mut">Seria jest już zapisana. Powód możesz pominąć.</p>
       <Why value={x.why ?? ''} onValue={(why) => save(editSet(session(id), item, set, { why }))} />
       <button class="btn" onClick={() => ui.close()}>Gotowe</button>
-      {at.t.sets.length < goalOf(at.b, at.t) && <button class="btn s" onClick={() => { save(skipRest(session(id), item)); ui.close() }}>Nie rób więcej serii tego ćwiczenia</button>}
-      <button class="btn s" onClick={() => { undo(); ui.close() }}>Cofnij zapis</button>
+      <div class="acts">
+        {at.t.sets.length < goalOf(at.b, at.t) && <button class="btn s" onClick={() => { save(skipRest(session(id), item)); ui.close() }}>Nie rób więcej serii tego ćwiczenia</button>}
+        <button class="btn s" onClick={() => { undo(); ui.close() }}>Cofnij zapis</button>
+      </div>
     </Sheet>
   )
 }
@@ -215,8 +238,10 @@ function ItemSheet({ id, item }: { id: string; item: string }) {
     <Sheet title={t.ex.name}>
       <label><span class="lab">Uwaga z dzisiaj</span><textarea rows={2} value={t.comment ?? ''} onInput={(e) => save(setComment(session(id), item, e.currentTarget.value))} /></label>
       <button class="btn" onClick={() => ui.close()}>Gotowe</button>
-      <button class="btn s" onClick={() => ui.open(() => <SwapSheet id={id} item={item} />)}>Zamień na inne ćwiczenie</button>
-      {t.sets.length < goalOf(b, t) && <button class="btn s" onClick={skip}>{t.sets.length ? 'Nie rób więcej serii' : 'Pomiń ćwiczenie'}</button>}
+      <div class="acts">
+        <button class="btn s" onClick={() => ui.open(() => <SwapSheet id={id} item={item} />)}>Zamień na inne ćwiczenie</button>
+        {t.sets.length < goalOf(b, t) && <button class="btn s" onClick={skip}>{t.sets.length ? 'Nie rób więcej serii' : 'Pomiń ćwiczenie'}</button>}
+      </div>
     </Sheet>
   )
 }
