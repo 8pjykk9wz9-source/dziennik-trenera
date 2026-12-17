@@ -1,6 +1,6 @@
 import { CloudError, type PushResult, type Remote } from './cloud'
 import type { Store } from './store'
-import { PROFILE, type Block, type Client, type Col, type Doc, type Session, type SessionItem } from './types'
+import { PROFILE, type Block, type Client, type Col, type Doc, type Injury, type Session, type SessionItem } from './types'
 
 /** Łączy dwie wersje treningu. Seria zapisana na dowolnym urządzeniu zostaje, chyba że ktoś ją usunął. */
 export function mergeSessions(a: Session, b: Session): Session {
@@ -25,13 +25,18 @@ export function mergeSessions(a: Session, b: Session): Session {
     if (home) home.items.push(...items); else blocks.push({ ...x, items })
   }
   const out: Session = { ...neu, blocks, endedAt }
+  if (old.check && old.check.at > (neu.check?.at ?? -1)) out.check = old.check
   if (gone.size) out.gone = [...gone]; else delete out.gone
   return endedAt ? { ...out, cur: null, rest: null, watch: null } : out
 }
 /** Łączy dwie wersje profilu pole po polu: wygrywa późniejsza zmiana danego pola. */
 export function mergeClients(a: Client, b: Client): Client {
-  const [neu, old] = a.updatedAt >= b.updatedAt ? [a, b] : [b, a]
+  let [neu, old] = a.updatedAt >= b.updatedAt ? [a, b] : [b, a]
   const late = PROFILE.filter((f) => (old.edited?.[f] ?? 0) > (neu.edited?.[f] ?? 0))
+  // Kontuzje łączymy osobno: każda w swojej późniejszej wersji.
+  const mine = neu.injuries ?? [], other = old.injuries ?? []
+  const injuries: Injury[] = [...mine.map((x) => other.find((q) => q.id === x.id && q.at > x.at) ?? x), ...other.filter((x) => !mine.some((q) => q.id === x.id))]
+  if (injuries.length !== mine.length || injuries.some((x, i) => x !== mine[i])) neu = { ...neu, injuries }
   if (!late.length) return neu
   return { ...neu, ...Object.fromEntries(late.map((f) => [f, old[f]])), edited: { ...neu.edited, ...Object.fromEntries(late.map((f) => [f, old.edited![f]])) } }
 }

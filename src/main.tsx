@@ -5,7 +5,8 @@ import { Account, cloudText, CloudStatus, startSync } from './account'
 import { hue } from './cats'
 import { ExerciseList, openForm } from './exercises'
 import { ClientProgress, Overview, Side, Summary } from './desk'
-import { alive, fmtGoal, fmtSets, history, letters, sessionText, setCount, side, uid, whyText } from './logic'
+import { alive, fmtGoal, fmtSets, history, injuriesOf, letters, sessionText, setCount, side, uid, whyText } from './logic'
+import { AfterCard, Injuries, openNewInjury, useKept } from './injury'
 import { NewPlanSheet, PlanView, start, Templates, TemplateSheet } from './plan'
 import { Store } from './store'
 import type { ProfileField } from './types'
@@ -72,10 +73,10 @@ function ClientSheet() {
   )
 }
 function Profile({ id }: { id: string }) {
-  const c = ui.store.data.clients[id]!, phone = c.phone?.trim(), email = c.email?.trim(), goal = c.goal?.trim(), note = c.note.trim(), edit = () => ui.open(() => <ProfileSheet id={id} />)
-  if (!phone && !email && !goal && !note) return <button class="btn s" onClick={edit}>Uzupełnij profil</button>
+  const c = ui.store.data.clients[id]!, phone = c.phone?.trim(), email = c.email?.trim(), goal = c.goal?.trim(), note = c.note.trim(), hurt = injuriesOf(c).length > 0, edit = () => ui.open(() => <ProfileSheet id={id} />)
+  if (!phone && !email && !goal && !note) return <><div class="two"><button class="btn s" onClick={edit}>Uzupełnij profil</button>{!hurt && <button class="btn s" onClick={() => openNewInjury(id)}>+ Kontuzja</button>}</div><Injuries id={id} /></>
   return (
-    <section class="stk">
+    <><section class="stk">
       <div class="bar"><h2>Profil</h2><button class="chip" aria-label="Zmień profil" onClick={edit}>Zmień</button></div>
       <dl class="prof">
         {phone && <div><dt>Telefon</dt><dd><a href={`tel:${phone.replace(/[^+\d]/g, '')}`}>{phone}</a></dd></div>}
@@ -83,16 +84,13 @@ function Profile({ id }: { id: string }) {
         {goal && <div><dt>Cel</dt><dd>{goal}</dd></div>}
         {note && <div><dt>Notatka</dt><dd>{note}</dd></div>}
       </dl>
-    </section>
+      {!hurt && <button class="btn s" onClick={() => openNewInjury(id)}>+ Kontuzja</button>}
+    </section><Injuries id={id} /></>
   )
 }
 function ProfileSheet({ id }: { id: string }) {
-  const c = ui.store.data.clients[id]!, [name, setName] = useState(c.name)
+  const c = ui.store.data.clients[id]!, [name, setName, keepName] = useKept(c.name, (v) => up('name', v))
   const up = (f: ProfileField, v: string) => { const now = ui.store.data.clients[id]!; ui.store.put('clients', { ...now, [f]: v, edited: { ...now.edited, [f]: Date.now() } }) }
-  // Imię zapisujemy dopiero po opuszczeniu pola: przy kasowaniu po literze zostałaby sama pierwsza.
-  const named = useRef(name); named.current = name
-  const keepName = () => { const v = named.current.trim(); if (v && v !== ui.store.data.clients[id]!.name) up('name', v) }
-  useEffect(() => keepName, [])
   return (
     <Sheet title="Profil podopiecznego">
       <label><span class="lab">Imię</span><input autocomplete="off" value={name} onInput={(e) => setName(e.currentTarget.value)} onBlur={keepName} /></label>
@@ -172,6 +170,7 @@ function SessionView({ id }: { id: string }) {
       <main>
         <p class="mut">{when(s.startedAt, s.approx)}{!s.approx && ` · ${Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000))} min`} · serie: {setCount(s)}</p>
         {s.approx && <p class="mut">Przepisane z notatek. Data jest przybliżona, a wynik jest tylko tam, gdzie był zanotowany.</p>}
+        <AfterCard s={s} />
         {s.blocks.map((b, i) => (
           <section class="stk" key={b.items[0]?.id ?? i}>
             {b.section !== s.blocks[i - 1]?.section && <h2>{b.section}</h2>}

@@ -12,8 +12,16 @@ export interface ExConfig {
 }
 /** cat: klucz partii startowej albo własna nazwa. wasCats: partie, których nazwę trener zmienił. */
 export interface Exercise extends Doc, ExConfig { aliases: string[]; wasCats?: string[] }
+/** Pytamy tylko o aktywne. at: ostatnia zmiana, changed: zmiana statusu. gone: usunięta, odpowiedzi zostają w treningach. */
+export type InjuryStatus = 'active' | 'watch' | 'done'
+export interface Injury { id: string; text: string; since: number; status: InjuryStatus; changed: number; at: number; gone?: boolean }
+/** Odpowiedź o jedną kontuzję. text i ex to kopie, więc zmiana opisu nie rusza historii. Brak pain znaczy brak odpowiedzi, nie brak bólu. */
+export interface Pain { injury: string; text: string; pain?: boolean; level?: number; vs?: 'better' | 'same' | 'worse'; exId?: string; ex?: string }
+export interface Check { at: number; ok?: boolean; note?: string; pains: Pain[] }
+
 /** note: stała notatka o osobie, np. kontuzje i ograniczenia. */
 export interface Client extends Doc { name: string; hue: number; note: string; phone?: string; email?: string; goal?: string
+  injuries?: Injury[]
   /** Kiedy zmieniono dane pole. Dzięki temu dopiski z dwóch urządzeń się nie kasują. */
   edited?: Partial<Record<ProfileField, number>>
 }
@@ -34,6 +42,8 @@ export interface Session extends Doc {
   startedAt: number; endedAt: number; blocks: Block<SessionItem>[]
   /** Przepisany z notatek: data jest przybliżona, a część ćwiczeń nie ma zanotowanego wyniku. */
   approx?: boolean
+  /** Odpowiedzi po treningu. */
+  check?: Check
   /** Usunięte serie: bez tego wróciłyby przy łączeniu z wersją z innego urządzenia. */
   gone?: string[]
   cur: string | null

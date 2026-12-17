@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { addExercises, summaryText, setComment, segment, segments, usedWeights, addToPlan, dropItem, editItem, newTemplate, removeItem, strayPlan, joinPrev, moveItem, newPlan, setSection, stale, whyText, sessionText, addExercise, editSet, finish, findExercises, fmtSets, hasTimer, lastSets, locate, logSet, progress, removeSet, startSession, skipRest, suggest, swapExercise, toggleWatch, trendOf, watchMs } from '../src/logic'
-import type { Session } from '../src/types'
+import { addInjury, askPains, closeCheck, painsOf, painText, setPain, addExercises, summaryText, setComment, segment, segments, usedWeights, addToPlan, dropItem, editItem, newTemplate, removeItem, strayPlan, joinPrev, moveItem, newPlan, setSection, stale, whyText, sessionText, addExercise, editSet, finish, findExercises, fmtSets, hasTimer, lastSets, locate, logSet, progress, removeSet, startSession, skipRest, suggest, swapExercise, toggleWatch, trendOf, watchMs } from '../src/logic'
+import type { Client, Session } from '../src/types'
 import { catList, catName, hue, moveCat, toCat } from '../src/cats'
 import { data, ex } from './fixtures'
 
@@ -223,6 +223,16 @@ describe('układanie treningu', () => {
     const all = summaryText(d, 'k', 0, 1e10); expect(all).toContain('Zakończone treningi: 2.'); expect(all).toContain('kłuje bark'); expect(all).toContain('uraz kolana'); expect(all).toContain('setka'); expect(all).toContain('### #7'); expect(all.indexOf('### #8')).toBeLessThan(all.indexOf('### #7'))
     expect(all).toContain('trening jeszcze trwa'); expect(all).not.toMatch(/Zenobia|600100200|example|#99|#77|undefined|NaN/)
     const part = summaryText(d, 'k', 5, 1e10); expect(part).toContain('1 z 2 treningów'); expect(part).not.toContain('kłuje bark')
+  })
+  it('ankieta pyta o aktywne kontuzje, a brak odpowiedzi nie znaczy „bez bólu”', () => {
+    const { d, s } = past(100), inj = (id: string, status: 'active' | 'watch' | 'done', since = 0) => ({ id, text: id, since, status, changed: 0, at: 0 })
+    d.clients.k = [inj('kolano', 'active'), inj('bark', 'watch'), inj('łokieć', 'done'), inj('nowa', 'active', 1e6), { ...inj('usunięta', 'active'), gone: true }].reduce(addInjury, { id: 'k', updatedAt: 1, name: 'X', hue: 1, note: '' } as Client)
+    expect(askPains(d, s).map((p) => p.injury)).toEqual(['kolano'])
+    d.sessions[s.id] = closeCheck(d, s); expect(painText(painsOf(d, 'k', 'kolano')[0]!.p)).toBe('brak odpowiedzi')
+    d.sessions[s.id] = setPain(d.sessions[s.id]!, { injury: 'kolano', text: 'kolano', pain: true, level: 4, vs: 'better', ex: 'A' }, 5)
+    d.clients.k = addInjury(d.clients.k!, { ...inj('kolano', 'done'), text: 'inny opis' })
+    expect(askPains(d, d.sessions[s.id]!).map(painText)).toEqual(['ból 4/10, lepiej, przy: A']); expect(d.sessions[s.id]!.check!.pains[0]!.text).toBe('kolano')
+    const text = summaryText(d, 'k', 0, 1e7); expect(text).toContain('inny opis [zakończona'); expect(text).toContain('ból 4/10, lepiej'); expect(text).not.toContain('usunięta')
   })
   it('podpowiada tylko ćwiczenia nierobione od trzech tygodni', () => {
     const { d, s } = past(0); d.sessions[s.id] = s; const day = 86400000

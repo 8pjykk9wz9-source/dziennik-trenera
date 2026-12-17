@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { Cloud } from '../src/cloud'
-import { addExercise, finish, logSet, removeSet, startSession } from '../src/logic'
+import { addInjury, closeCheck, injuriesOf, setPain, addExercise, finish, logSet, removeSet, startSession } from '../src/logic'
 import { Store } from '../src/store'
 import { mergeClients, mergeSessions, Sync } from '../src/sync'
 import type { Session } from '../src/types'
@@ -37,6 +37,18 @@ it('profil: dopiski z dwóch urządzeń zostają, a celowo wyczyszczone pole nie
   edit(a.store, 'note', '', 30); edit(b.store, 'phone', '700', 40); await b.sync.run(); await a.sync.run(); await b.sync.run()
   for (const s of [a.store, b.store]) { expect(s.data.clients.k!.note).toBe(''); expect(s.data.clients.k!.phone).toBe('700') }
   const x = a.store.data.clients.k!; expect(mergeClients({ ...x, updatedAt: 5 }, { ...x, updatedAt: 9, deleted: true }).deleted).toBe(true)
+})
+it('kontuzje i odpowiedzi z dwóch urządzeń się nie kasują', async () => {
+  const e = await fresh(), a = await phone(e), id = fill(a.store); await a.sync.run(); const b = await phone(e); await b.sync.run()
+  const inj = (s: Store, x: string, at: number, gone?: boolean) => s.put('clients', addInjury(s.data.clients.k!, { id: x, text: x, since: 0, status: 'active', changed: 0, at, ...(gone && { gone }) }))
+  inj(a.store, 'kolano', 1); inj(b.store, 'bark', 2); await b.sync.run(); await a.sync.run(); await b.sync.run()
+  for (const s of [a.store, b.store]) expect(injuriesOf(s.data.clients.k).map((x) => x.id).sort()).toEqual(['bark', 'kolano'])
+  inj(a.store, 'kolano', 9, true); inj(b.store, 'bark', 8); await b.sync.run(); await a.sync.run(); await b.sync.run()
+  for (const s of [a.store, b.store]) expect(injuriesOf(s.data.clients.k).map((x) => x.id)).toEqual(['bark'])
+  // prawdziwa odpowiedź wygrywa z późniejszym „brak odpowiedzi”
+  a.store.put('sessions', setPain(a.store.data.sessions[id]!, { injury: 'bark', text: 'bark', pain: true, level: 3 }, 50)); await new Promise((r) => setTimeout(r, 5))
+  b.store.put('sessions', finish(closeCheck(b.store.data, b.store.data.sessions[id]!), Date.now())); await a.sync.run(); await b.sync.run(); await a.sync.run()
+  for (const s of [a.store, b.store]) expect(s.data.sessions[id]!.check!.pains[0]!.level).toBe(3)
 })
 it('bez internetu zapisuje dalej, a po powrocie dosyła, także po zamknięciu aplikacji', async () => {
   const e = await fresh(), a = await phone(e), id = fill(a.store); await a.sync.run()

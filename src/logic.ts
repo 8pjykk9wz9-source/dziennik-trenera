@@ -1,5 +1,5 @@
 import { catName } from './cats'
-import type { Block, Data, Doc, ExConfig, Exercise, Plan, PlanItem, Range, Session, SessionItem, SetRec } from './types'
+import type { Block, Client, Data, Doc, Injury, InjuryStatus, Pain, ExConfig, Exercise, Plan, PlanItem, Range, Session, SessionItem, SetRec } from './types'
 
 export const uid = () => crypto.randomUUID()
 export const nf = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',')
@@ -321,6 +321,33 @@ export function progress(sessions: Session[], since: number): ExProgress[] {
   })
 }
 
+export const STATUS: Record<InjuryStatus, string> = { active: 'Aktywna', watch: 'Obserwowana', done: 'Zakończona' }
+const VS = { better: 'lepiej', same: 'tak samo', worse: 'gorzej' }
+export const painText = (p: Pain) => p.pain === undefined ? 'brak odpowiedzi' : !p.pain ? 'bez bólu'
+  : [`ból${p.level ? ` ${p.level}/10` : ''}`, p.vs && VS[p.vs], p.ex && `przy: ${p.ex}`].filter(Boolean).join(', ')
+export const injuriesOf = (c?: Client): Injury[] => {
+  const order = Object.keys(STATUS)
+  return (c?.injuries ?? []).filter((x) => !x.gone).sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || b.since - a.since)
+}
+export const addInjury = (c: Client, x: Injury): Client => ({ ...c, injuries: [...(c.injuries ?? []).filter((q) => q.id !== x.id), x] })
+/** O co pytać przy tym treningu: aktywne kontuzje, które już wtedy były, oraz te z zapisaną odpowiedzią. */
+export function askPains(data: Data, s: Session): Pain[] {
+  const own = s.check?.pains ?? [], end = s.endedAt || Infinity
+  return [...own, ...injuriesOf(data.clients[s.clientId]).filter((x) => x.status === 'active' && x.since <= end && !own.some((p) => p.injury === x.id)).map((x) => ({ injury: x.id, text: x.text }))]
+}
+export function setPain(s: Session, p: Pain, at: number): Session {
+  const pains = s.check?.pains ?? []
+  return { ...s, check: { ...s.check, at, pains: pains.some((x) => x.injury === p.injury) ? pains.map((x) => (x.injury === p.injury ? p : x)) : [...pains, p] } }
+}
+/** Na koniec treningu zapisuje też pytania bez odpowiedzi, żeby było widać, że ktoś ich nie udzielił. at 0: nie może wygrać z prawdziwą odpowiedzią z innego urządzenia. */
+export function closeCheck(data: Data, s: Session): Session {
+  const pains = askPains(data, s)
+  return s.check || pains.length ? { ...s, check: { at: 0, ...s.check, pains } } : s
+}
+/** Wszystkie odpowiedzi o jednej kontuzji, od najnowszej. */
+export const painsOf = (data: Data, clientId: string, injury: string) =>
+  history(data, clientId).flatMap((s) => (s.check?.pains ?? []).filter((p) => p.injury === injury).map((p) => ({ s, p })))
+
 /** Litery bloków liczone osobno w każdej części treningu, jak w notatkach. */
 export function letters(s: { blocks: { section: string }[] }): string[] {
   const n: Record<string, number> = {}
@@ -340,6 +367,8 @@ export function sessionText(s: Session, full = false): string {
       if (t.comment?.trim()) out.push(`   ${t.comment.trim()}`)
     })
   })
+  const c = s.check, after = [c?.ok !== undefined && (c.ok ? 'wszystko OK' : `nie wszystko OK${c.note?.trim() ? `: ${c.note.trim()}` : ''}`), ...(c?.pains ?? []).map((p) => `${p.text}: ${painText(p)}`)].filter(Boolean)
+  if (after.length) out.push('', `Po treningu: ${after.join('; ')}`)
   return out.join('\n')
 }
 export const TRENDS: Record<Trend, [string, string]> = {
@@ -353,9 +382,12 @@ export function summaryText(data: Data, clientId: string, since: number, now: nu
   if (list.length < all.length) out.push(`Ten tekst obejmuje tylko okres od ${day(since)}: ${list.length} z ${all.length} treningów.`)
   if (alive(data.sessions).some((s) => s.clientId === clientId && !s.endedAt)) out.push('Jeden trening jeszcze trwa i nie jest tu uwzględniony.')
   out.push('', '## Jak czytać', '', '- „80 kg × 5, 4 pow.” to dwie serie z ciężarem 80 kg: 5 i 4 powtórzenia.', '- „+” przed ciężarem znaczy ciężar dodany, np. do masy ciała lub sztangi.', '- „/ str.” i „na stronę” znaczą wynik na każdą stronę ciała.',
-    '- RIR to liczba powtórzeń, które zostały w zapasie.', '- 0 powtórzeń to seria niewykonana. Powód jest podany, jeśli trener go zapisał.', '- „bez wyniku” znaczy, że wyniku nie zanotowano. Cel z planu nie jest wynikiem.', '- „ok.” przy dacie znaczy datę przybliżoną, z notatek.')
+    '- RIR to liczba powtórzeń, które zostały w zapasie.', '- 0 powtórzeń to seria niewykonana. Powód jest podany, jeśli trener go zapisał.', '- Ból jest w skali 1–10. „Brak odpowiedzi” nie znaczy, że nie bolało.', '- „bez wyniku” znaczy, że wyniku nie zanotowano. Cel z planu nie jest wynikiem.', '- „ok.” przy dacie znaczy datę przybliżoną, z notatek.')
   if (c?.goal?.trim()) out.push('', '## Cel', '', c.goal.trim())
   if (c?.note.trim()) out.push('', '## Notatka o podopiecznym', '', c.note.trim())
+  const hurt = injuriesOf(c)
+  if (hurt.length) out.push('', '## Kontuzje', '', ...hurt.flatMap((x) => [`- ${x.text} [${STATUS[x.status].toLowerCase()}, zgłoszona ${day(x.since)}]`,
+    ...painsOf(data, clientId, x.id).filter(({ s }) => s.startedAt >= since).map(({ s, p }) => `  - ${day(s.startedAt, s.approx)}, ${s.name}: ${painText(p)}`)]))
   const notes = list.flatMap((s) => s.blocks.flatMap((b) => b.items).flatMap((t) => [t.comment?.trim(), whyText(t) && `0 ${unitOf(t.ex)}: ${whyText(t)}`].filter(Boolean).map((x) => `- ${day(s.startedAt, s.approx)}, ${s.name}, ${t.ex.name}: ${x}`)))
   out.push('', '## Uwagi trenera i powody niewykonanych serii', '', ...(notes.length ? notes : ['Brak.']))
   out.push('', '## Progres na ćwiczeniach', '', 'Najlepsza seria z pierwszego i ostatniego treningu w tym okresie.', '')

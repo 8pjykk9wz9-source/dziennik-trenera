@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'preact/hooks'
 import { hue } from './cats'
 import { ExerciseList, openForm, openMany } from './exercises'
-import { addExercises, alive, editSet, finish, fmtGoal, fmtSets, fmtWeight, goalOf, hasTimer, lastSets, letters, locate, logSet, nf, range, removeSet, setComment, setCount, side, skipRest, suggest, swapExercise, toggleWatch, unitOf, usedWeights, watchMs, whyText, type Draft } from './logic'
+import { addExercises, alive, closeCheck, editSet, finish, fmtGoal, fmtSets, fmtWeight, goalOf, hasTimer, lastSets, letters, locate, logSet, nf, range, removeSet, setComment, setCount, side, skipRest, suggest, swapExercise, toggleWatch, unitOf, usedWeights, watchMs, whyText, type Draft } from './logic'
+import { CheckForm } from './injury'
 import { Pick } from './pick'
 import { beep, keepAwake, unlockSound } from './sound'
 import type { ExConfig, Exercise, Session, SessionItem, SetRec } from './types'
@@ -244,11 +245,12 @@ function openAdd(id: string) {
 function FinishSheet({ id }: { id: string }) {
   const n = setCount(session(id))
   const drop = () => { ui.store.remove('sessions', id); ui.go({ v: 'home' }) }
+  const end = () => { save(finish(closeCheck(ui.store.data, session(id)), Date.now())); ui.go({ v: 'sess', id }) }
   return (
-    <Sheet title="Zakończyć trening?">
+    <Sheet title="Zakończyć trening?" foot={!!n && <button class="btn" onClick={end}>Zakończ i zapisz</button>}>
       {n ? <>
         <p>Zapisane serie: <b>{n}</b>. Ćwiczenia bez serii nie trafią do historii.</p>
-        <button class="btn" onClick={() => { save(finish(session(id), Date.now())); ui.go({ v: 'sess', id }) }}>Zakończ i zapisz</button>
+        <CheckForm id={id} />
         <Danger label="Odrzuć cały trening" onConfirm={drop} />
       </> : <><p>Nie ma jeszcze żadnej serii.</p><Danger label="Odrzuć trening" onConfirm={drop} /></>}
     </Sheet>
