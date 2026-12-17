@@ -1,11 +1,14 @@
-import { useState } from 'preact/hooks'
-import { canLink, giveLink, linkUrl, takeLink } from './account'
+import { useEffect, useState } from 'preact/hooks'
+import { accessState, canLink, giveLink, linkUrl, takeLink } from './account'
+import type { AccessState } from './cloud'
 import type { Plan } from './types'
 import { Danger, ui, when } from './ui'
 
 /** Na stronie podopiecznego: osobisty link do jego treningów. */
 export function Access({ id }: { id: string }) {
   const c = ui.store.data.clients[id]!, k = c.link?.k, [busy, setBusy] = useState(false), [err, setErr] = useState('')
+  const [st, setSt] = useState<AccessState | null>(null)
+  useEffect(() => { let on = true; if (k && canLink()) void accessState(id).then((x) => on && setSt(x)); return () => { on = false } }, [id, k])
   const run = async (f: () => Promise<unknown>) => { setBusy(true); setErr(''); try { await f() } catch (e) { setErr((e as Error).message) } finally { setBusy(false) } }
   const send = async (url: string) => {
     if (navigator.share) { try { await navigator.share({ title: 'Twoje treningi', text: 'Twoje treningi od trenera:', url }); return } catch (e) { if ((e as Error).name === 'AbortError') return } }
@@ -16,12 +19,16 @@ export function Access({ id }: { id: string }) {
       <h2>Dostęp podopiecznego</h2>
       {!canLink() ? <p class="mut">Link do treningów działa po zalogowaniu i włączeniu kopii w chmurze.</p>
         : k ? <>
-          <p class="mut">Link działa od {when(c.link!.at)}. Podopieczny widzi tylko treningi, które mu wyślesz.</p>
+          {st?.wycofana ? <p class="err">Zgoda wycofana {when(st.wycofana)}. Link nie działa. Jeśli podopieczny o to poprosi, usuń jego dane o zdrowiu.</p>
+            : st?.zablokowany ? <p class="err">Link zablokowany po 5 błędnych PIN-ach. Daj nowy link.</p>
+            : <p class="mut">Link działa od {when(c.link!.at)}. {st?.zgoda ? `Zgoda na dane o zdrowiu od ${when(st.zgoda)}, PIN ustawiony.` : st ? 'Podopieczny jeszcze nie otworzył linku i nie wyraził zgody.' : ''} Podopieczny widzi tylko treningi, które mu wyślesz.</p>}
           <div class="two"><button class="btn s" onClick={() => send(linkUrl(k))}>Wyślij link</button>
             <button class="btn s" onClick={() => open(linkUrl(k), '_blank')}>Podgląd</button></div>
+          {st?.zgoda && !st.wycofana && !st.zablokowany && <p class="mut">Jeśli podopieczny zobaczy, że PIN jest już ustawiony, a sam go nie ustawiał, ktoś inny otworzył link: daj nowy link.</p>}
+          {(st?.wycofana || st?.zablokowany) && <button class="btn s" disabled={busy} onClick={() => run(() => giveLink(id))}>Daj nowy link</button>}
           <Danger label="Odbierz dostęp" onConfirm={() => run(() => takeLink(id))} />
         </> : <>
-          <p class="mut">Podopieczny dostanie link do swoich treningów. Bez hasła i bez zakładania konta.</p>
+          <p class="mut">Podopieczny dostanie link do swoich treningów. Przy pierwszym otwarciu wyrazi zgodę na dane o zdrowiu i ustawi PIN. Bez zakładania konta.</p>
           <button class="btn s" disabled={busy} onClick={() => run(() => giveLink(id))}>{busy ? 'Tworzę link…' : 'Daj dostęp przez link'}</button>
         </>}
       {err && <p class="err" role="alert">{err}</p>}

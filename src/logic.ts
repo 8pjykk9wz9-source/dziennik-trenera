@@ -435,7 +435,18 @@ export function cleanResult(raw: unknown): ClientResult | null {
   }
   const c = w.check as Record<string, unknown> | undefined
   return { id: w.id, clientId: w.clientId, planId: w.planId, name: str(w.name, 12), title: str(w.title, 60), startedAt: w.startedAt, endedAt: num(w.endedAt) ? w.endedAt : 0,
-    blocks: blocks as Block<PlanItem>[], sets, ...(c && typeof c === 'object' && num(c.at) && { check: { at: c.at, ...(typeof c.ok === 'boolean' && { ok: c.ok }), ...(str(c.note, 1000) && { note: str(c.note, 1000) }) } }) }
+    blocks: blocks as Block<PlanItem>[], sets, ...(c && typeof c === 'object' && num(c.at) && { check: { at: c.at, ...(typeof c.ok === 'boolean' && { ok: c.ok }), ...(str(c.note, 1000) && { note: str(c.note, 1000) }), ...(Array.isArray(c.pains) && { pains: cleanPains(c.pains, c.at) }) } }) }
+}
+const VSES = ['better', 'same', 'worse']
+/** Odpowiedzi podopiecznego o ból. Opis kontuzji bierzemy potem od trenera, nie z telefonu. */
+function cleanPains(list: unknown[], at: number): Pain[] {
+  return list.slice(0, 20).flatMap((q): Pain[] => {
+    const x = q as Record<string, unknown> | null
+    if (!x || typeof x.injury !== 'string' || typeof x.pain !== 'boolean') return []
+    const level = num(x.level) && Number.isInteger(x.level) && x.level >= 1 && x.level <= 10 ? x.level : undefined
+    return [{ injury: x.injury.slice(0, 64), text: '', pain: x.pain, ...(x.pain && level && { level }), ...(typeof x.vs === 'string' && VSES.includes(x.vs) && { vs: x.vs as Pain['vs'] }),
+      ...(x.pain && typeof x.exId === 'string' && { exId: x.exId.slice(0, 64) }), at: num(x.at) ? Math.min(x.at, at) : at }]
+  })
 }
 const hashOf = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) }
 /** Czy na tym urządzeniu brakuje ćwiczeń z wyników (np. jeszcze nie pobrane z chmury). Wtedy czekamy, zamiast zgubić serie. */
@@ -461,12 +472,17 @@ export function fromClient(data: Data, raw: ClientResult, now: number): Session 
     })
     if (items.length) blocks.push({ section: b.section, sets: b.sets, rest: b.rest, items })
   })
-  const check = w.check ? { at: w.check.at, ...(w.check.ok !== undefined && { ok: w.check.ok }), ...(w.check.note && { note: w.check.note, noteAt: w.check.at }), pains: [] } : undefined
+  // Odpowiedzi o ból tylko o kontuzje tej osoby; opis z profilu u trenera.
+  const known = new Map(injuriesOf(data.clients[w.clientId]).map((x) => [x.id, x.text]))
+  const told = (w.check?.pains ?? []).flatMap((p) => (known.has(p.injury) ? [(({ exId, ex: _, ...q }) => ({ ...q, text: known.get(p.injury)!, ...(exId && data.exercises[exId] && { exId, ex: data.exercises[exId]!.name }) }))(p)] : []))
+  const check = w.check ? { at: w.check.at, ...(w.check.ok !== undefined && { ok: w.check.ok }), ...(w.check.note && { note: w.check.note, noteAt: w.check.at }), pains: told } : undefined
   let s: Session = { id: w.id, updatedAt: old?.updatedAt ?? 0, clientId: w.clientId, planId: w.planId, name: w.name || 'Trening', title: w.title ?? '',
     startedAt: w.startedAt, endedAt, blocks, from: 'client', clientV: v, ...(check && { check }), cur: null, rest: null, watch: null }
   s = closeCheck(data, s)
-  // Odpowiedzi o bólu, które trener zaznaczył sam, zostają.
-  if (old?.check?.pains.some((p) => p.pain !== undefined) && s.check) s = { ...s, check: { ...s.check, pains: old.check.pains } }
+  // Odpowiedź trenera zmieniona po odpowiedzi podopiecznego (późniejsza) zostaje.
+  if (old?.check && s.check) s = { ...s, check: { ...s.check, pains: [
+    ...s.check.pains.map((p) => { const o = old.check!.pains.find((q) => q.injury === p.injury && q.pain !== undefined); return o && (o.at ?? 0) > (p.at ?? 0) ? o : p }),
+    ...old.check.pains.filter((o) => o.pain !== undefined && !s.check!.pains.some((p) => p.injury === o.injury))] } }
   if (old && JSON.stringify({ ...old, updatedAt: 0, seen: 0 }) === JSON.stringify({ ...s, updatedAt: 0, seen: 0 })) return null
   return s
 }

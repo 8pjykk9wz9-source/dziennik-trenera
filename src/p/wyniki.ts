@@ -1,8 +1,8 @@
 // Treningi podopiecznego zapisane na jego telefonie. Każda zmiana trafia najpierw do pamięci telefonu,
 // dopiero potem do trenera. v: numer zmiany, sent: numer zmiany, którą serwer już przyjął.
 // k: link, z którego zaczęto trening (na jednym telefonie mogą być linki dwóch osób).
-import type { ClientResult, ClientSet } from '../types'
-import type { PPlan } from './dane'
+import type { ClientResult, ClientSet, Pain } from '../types'
+import { device, type PPlan } from './dane'
 
 export interface Mine extends Omit<ClientResult, 'clientId'> { v: number; sent: number; k: string; error?: string }
 export type SendState = 'ok' | 'offline' | 'dead' | 'stuck'
@@ -48,7 +48,10 @@ export function start(p: PPlan): Mine | null {
 }
 export const addSet = (id: string, key: string, s: ClientSet) => change(id, (m) => ({ ...m, sets: { ...m.sets, [key]: [...(m.sets[key] ?? []), s] } }))
 export const dropSet = (id: string, key: string, k: number) => change(id, (m) => ({ ...m, sets: { ...m.sets, [key]: (m.sets[key] ?? []).filter((_, i) => i !== k) } }))
-export const finish = (id: string, ok: boolean, note: string) => { const now = Date.now(); return change(id, (m) => ({ ...m, endedAt: now, check: { ok, ...(note.trim() && { note: note.trim() }), at: now } })) }
+export const finish = (id: string, ok: boolean, note: string, pains: Pain[] = []) => {
+  const now = Date.now()
+  return change(id, (m) => ({ ...m, endedAt: now, check: { ok, ...(note.trim() && { note: note.trim() }), ...(pains.length && { pains: pains.map((p) => ({ ...p, at: now })) }), at: now } }))
+}
 
 /** Wyniki z serwera (np. po zmianie telefonu) uzupełniają te z pamięci, ale ich nie nadpisują. */
 export function merge(list: Omit<ClientResult, 'clientId'>[]) {
@@ -63,7 +66,7 @@ let sending = false, again = false
 type Try = { r: Response | null; json: { code?: string; message?: string } | null }
 async function post(url: string, apikey: string, k: string, w: object): Promise<Try> {
   try {
-    const r = await fetch(`${url}/rest/v1/rpc/podopieczny_zapisz`, { method: 'POST', body: JSON.stringify({ k, w }), signal: AbortSignal.timeout(15000), headers: { apikey, 'content-type': 'application/json' } })
+    const r = await fetch(`${url}/rest/v1/rpc/podopieczny_zapisz`, { method: 'POST', body: JSON.stringify({ k, w, d: device(k) }), signal: AbortSignal.timeout(15000), headers: { apikey, 'content-type': 'application/json' } })
     return { r, json: await r.json().catch(() => null) }
   } catch { return { r: null, json: null } }
 }
@@ -98,4 +101,10 @@ export async function send(url: string, apikey: string): Promise<SendState> {
     } while (again)
     return state
   } finally { sending = false }
+}
+/** Po wycofaniu zgody: usuwamy z telefonu treningi z tego linku. */
+export function forget(k: string) {
+  all = read()
+  for (const m of Object.values(all)) if (m.k === k) delete all[m.id]
+  keep(); tell()
 }

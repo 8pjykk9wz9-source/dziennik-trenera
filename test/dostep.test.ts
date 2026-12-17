@@ -8,12 +8,21 @@ const T = 'trener@example.test', I = 'inny@example.test'
 const sha = async (k: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)))].map((b) => b.toString(16).padStart(2, '0')).join('')
 const q = (who: string | null, sql: string, args: unknown[] = []) => c.as(who && c.users[who], (tx: any) => tx.query(sql, args))
 const put = (who: string, col: string, data: object) => q(who, 'select public.push($1) r', [JSON.stringify([{ col, base: 0, data }])])
-const see = async (k: string) => (await q(null, 'select public.podopieczny($1) r', [k])).rows[0].r
+const dev: Record<string, string> = {}
+const raw = async (k: string, d: string | null = null) => (await q(null, 'select public.podopieczny($1, $2) r', [k, d])).rows[0].r
+const start = async (k: string, pin = '1234', zgoda = 'v1') => (await q(null, 'select public.podopieczny_start($1, $2, $3) r', [k, pin, zgoda])).rows[0].r
+const pin = async (k: string, p: string) => (await q(null, 'select public.podopieczny_pin($1, $2) r', [k, p])).rows[0].r
+/** Podopieczny otwiera link na swoim telefonie: za pierwszym razem zgoda i PIN. */
+const see = async (k: string) => {
+  let r = await raw(k, dev[k] ?? null)
+  if (r.stan === 'nowy') { dev[k] = await start(k); r = await raw(k, dev[k]) }
+  return r
+}
 const give = async (who: string, client: string, k: string) => q(who, 'select public.dostep_daj($1, $2)', [client, await sha(k)])
 
 const item = (exId: string) => ({ exId, amount: { min: 8, max: 10 }, load: { min: 40, max: 40 }, note: 'powoli' })
 beforeAll(async () => {
-  await put(T, 'clients', { id: 'ania', updatedAt: 1, name: 'Ania Nowak', hue: 0, note: 'kolano boli', phone: '600', injuries: [{ id: 'i', text: 'Kolano' }] })
+  await put(T, 'clients', { id: 'ania', updatedAt: 1, name: 'Ania Nowak', hue: 0, note: 'kolano boli', phone: '600', injuries: [{ id: 'i', text: 'Bark', status: 'done' }, { id: 'r1', text: 'Lewe kolano', status: 'active', since: 5 }, { id: 'r2', text: 'ACL', status: 'active', gone: true }] })
   await put(T, 'clients', { id: 'bob', updatedAt: 1, name: 'Bob', hue: 0, note: '' })
   await put(T, 'exercises', { id: 'e1', updatedAt: 1, name: 'Seated DB press', shown: 'Wyciskanie hantli siedząc', how: 'Plecy oparte', aliases: [], cat: 'x', measure: 'reps', weight: 'perHand', unit: 'kg', step: 1, perSide: false, rir: false })
   await put(T, 'exercises', { id: 'e2', updatedAt: 1, name: 'Trap bar', aliases: [], cat: 'x', measure: 'reps', weight: 'total', unit: 'kg', step: 5, perSide: false, rir: false })
@@ -36,7 +45,7 @@ it('podopieczny widzi tylko wysłane mu treningi i nazwy dla siebie, bez danych 
   expect(r.ex.e2.name).toBe('Trap bar')
   expect(Object.keys(r.ex).sort()).toEqual(['e1', 'e2'])
   const text = JSON.stringify(r)
-  for (const secret of ['Nowak', 'kolano', 'Kolano', '600', 'Bob', 'Seated']) expect(text).not.toContain(secret)
+  for (const secret of ['Nowak', 'kolano boli', 'Bark', 'ACL', '600', 'Bob', 'Seated']) expect(text).not.toContain(secret)
 })
 it('zły, odebrany albo stary link nie działa', async () => {
   await expect(see('zgadywany')).rejects.toThrow(/link nie działa/)
@@ -67,7 +76,7 @@ it('zepsuty dokument nie psuje widoku, a gość nie odbierze dostępu', async ()
   expect((await see('klucz-ani-5')).name).toBe('Ania')
 })
 
-const save = async (k: string, w: object) => (await q(null, 'select public.podopieczny_zapisz($1, $2) r', [k, JSON.stringify(w)])).rows[0].r
+const save = async (k: string, w: object) => { if (!dev[k]) await see(k).catch(() => {}); return (await q(null, 'select public.podopieczny_zapisz($1, $2, $3) r', [k, JSON.stringify(w), dev[k] ?? null])).rows[0].r }
 const results = async (who: string, after = 0) => (await q(who, 'select public.wyniki_pobierz($1, 100) r', [after])).rows[0].r
 it('podopieczny zapisuje wyniki wysłanego treningu, a trener je pobiera', async () => {
   await put(T, 'plans', { id: 'nowy', updatedAt: 1, clientId: 'ania', name: 'T2', title: 'Dół', order: 0, sentAt: 200, blocks: [{ section: 'main', sets: { min: 2, max: 2 }, rest: 60, items: [item('e2')] }] })
@@ -105,4 +114,46 @@ it('zły kształt wyników i numer treningu trenera są odrzucane', async () => 
   await put(T, 'sessions', { id: 'trenera-001', updatedAt: 1, clientId: 'ania', planId: 'nowy', startedAt: 1, endedAt: 2, blocks: [] })
   await expect(save('klucz-ani-6', { ...ok, id: 'trenera-001' })).rejects.toThrow(/zły zapis/)
   await expect(save('klucz-ani-6', ok)).resolves.toBeTruthy()
+})
+
+it('pierwsze otwarcie: zgoda i PIN; nowy telefon: PIN; 5 błędów blokuje link', async () => {
+  await give(T, 'ania', 'klucz-pin-1')
+  expect(await raw('klucz-pin-1')).toEqual({ stan: 'nowy', name: 'Ania' })
+  await expect(start('klucz-pin-1', '12', 'v1')).rejects.toThrow(/PIN/)
+  await expect(start('klucz-pin-1', '1234', '')).rejects.toThrow(/zgody/)
+  const d1 = await start('klucz-pin-1', '4321')
+  await expect(start('klucz-pin-1', '0000')).rejects.toThrow(/już ustawiony/)
+  const ok = await raw('klucz-pin-1', d1)
+  expect(ok.stan).toBe('ok'); expect(ok.zgoda).toBeGreaterThan(0)
+  expect(ok.rany).toEqual([{ id: 'r1', text: 'Lewe kolano' }])
+  expect(JSON.stringify(ok)).not.toMatch(/Bark|ACL|kolano boli/)
+  // inny telefon: bez PIN-u nic poza imieniem
+  expect(await raw('klucz-pin-1', 'zgadywany')).toEqual({ stan: 'pin', name: 'Ania' })
+  await expect(q(null, 'select public.podopieczny_zapisz($1, $2, $3)', ['klucz-pin-1', JSON.stringify({ id: 'wynik-pin-1', planId: 'nowy', startedAt: 1, endedAt: 0, blocks: [], sets: {} }), 'zgadywany'])).rejects.toThrow(/PIN/)
+  expect(await pin('klucz-pin-1', '0000')).toEqual({ zostalo: 4 })
+  const d2 = (await pin('klucz-pin-1', '4321')).d
+  expect((await raw('klucz-pin-1', d2)).stan).toBe('ok')
+  // licznik nie zeruje się po dobrym PIN-ie: razem 5 błędów
+  for (let i = 3; i >= 0; i--) expect(await pin('klucz-pin-1', '9999')).toEqual({ zostalo: i })
+  await expect(pin('klucz-pin-1', '4321')).rejects.toThrow(/link nie działa/)
+  await expect(raw('klucz-pin-1', d1)).rejects.toThrow(/link nie działa/)
+  const st = (await q(T, 'select public.dostep_stan($1) r', ['ania'])).rows[0].r
+  expect(st).toMatchObject({ pin: true, zablokowany: true }); expect(st.odebrany).toBeGreaterThan(0)
+  expect((await q(I, 'select public.dostep_stan($1) r', ['ania'])).rows[0].r).toBeNull()
+})
+it('wycofanie zgody wyłącza link', async () => {
+  await give(T, 'ania', 'klucz-wyc-1')
+  const d = await start('klucz-wyc-1')
+  await expect(q(null, 'select public.podopieczny_wycofaj($1, $2)', ['klucz-wyc-1', 'obcy'])).rejects.toThrow(/PIN/)
+  await q(null, 'select public.podopieczny_wycofaj($1, $2)', ['klucz-wyc-1', d])
+  await expect(raw('klucz-wyc-1', d)).rejects.toThrow(/link nie działa/)
+  expect((await q(T, 'select public.dostep_stan($1) r', ['ania'])).rows[0].r.wycofana).toBeGreaterThan(0)
+})
+
+it('wewnętrzne funkcje są niedostępne dla gościa', async () => {
+  for (const fn of ['skrot(text)', 'losowy()', 'nowe_urzadzenie(text)', 'dostep_urzadzenie(text, text)', 'dostep_z_klucza(text)', 'dostep_stan(text)', 'wyniki_pobierz(bigint, integer)']) {
+    expect((await q(null, `select has_function_privilege('anon', 'public.${fn}', 'execute') r`)).rows[0].r, fn).toBe(false)
+  }
+  for (const fn of ['podopieczny(text, text)', 'podopieczny_start(text, text, text)', 'podopieczny_pin(text, text)', 'podopieczny_wycofaj(text, text)', 'podopieczny_zapisz(text, jsonb, text)'])
+    expect((await q(null, `select has_function_privilege('anon', 'public.${fn}', 'execute') r`)).rows[0].r, fn).toBe(true)
 })

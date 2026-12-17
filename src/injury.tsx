@@ -102,7 +102,7 @@ function InjurySheet({ id, injury }: { id: string; injury?: string }) {
     <Sheet title="Nowa kontuzja">
       <form class="stk" onSubmit={(e) => { e.preventDefault(); if (!text.trim()) return; putInjury(id, { id: uid(), text: text.trim(), since: Date.now(), status: 'active', changed: Date.now(), at: Date.now() }); ui.close() }}>
         <label><span class="lab">Co się dzieje</span><input autoFocus autocomplete="off" maxLength={120} placeholder="np. lewe kolano, ból przy zgięciu" value={text} onInput={(e) => setText(e.currentTarget.value)} /></label>
-        <p class="mut">Po każdym treningu aplikacja zapyta, czy pojawił się ból.</p>
+        <p class="mut">Po każdym treningu aplikacja zapyta, czy pojawił się ból. Jeśli podopieczny ma link, zobaczy ten opis w pytaniu po treningu, więc pisz go tak, jak do niego.</p>
         <button class="btn" disabled={!text.trim()}>Dodaj kontuzję</button>
       </form>
     </Sheet>

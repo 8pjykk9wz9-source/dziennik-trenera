@@ -3,8 +3,8 @@ import { useEffect, useReducer, useState } from 'preact/hooks'
 import { registerSW } from 'virtual:pwa-register'
 import { CLOUD } from '../config'
 import { letters, nf, range, side, unitOf } from '../logic'
-import type { ClientSet, ExConfig, Range } from '../types'
-import { type Got, type PEx, type PItem, type PPlan, key, load } from './dane'
+import type { ClientSet, ExConfig, Pain, Range } from '../types'
+import { begin, type Got, key, load, type PEx, type PItem, type PPlan, unlock, withdraw } from './dane'
 import * as W from './wyniki'
 import '../style.css'
 
@@ -93,7 +93,7 @@ function Rest({ end }: { end: number }) {
   return left > 0 ? <p class="last mid num" role="timer">Przerwa {mmss(left)}</p> : <p class="last mid">Przerwa skończona. Następna seria</p>
 }
 
-function Workout({ m, ex, back }: { m: W.Mine; ex: Record<string, PEx>; back: () => void }) {
+function Workout({ m, ex, rany, back }: { m: W.Mine; ex: Record<string, PEx>; rany: { id: string; text: string }[]; back: () => void }) {
   const lt = letters(m), keys = m.blocks.flatMap((b, i) => b.items.map((_, j) => `${i}.${j}`))
   const goalOf = (k: string) => m.blocks[Number(k.split('.')[0])]!.sets.max
   const left = (k: string) => (m.sets[k]?.length ?? 0) < goalOf(k)
@@ -120,7 +120,7 @@ function Workout({ m, ex, back }: { m: W.Mine; ex: Record<string, PEx>; back: ()
     const d = draftOf(k), st = f === 'weight' ? e.step ?? 2.5 : f === 'amount' && e.measure === 'time' ? 5 : 1
     setDrafts({ ...drafts, [k]: { ...d, [f]: Math.max(0, Math.round(((d[f] ?? 0) + dir * st) * 100) / 100) } })
   }
-  if (ending) return <Finish m={m} back={() => setEnding(false)} done={back} />
+  if (ending) return <Finish m={m} ex={ex} rany={rany} back={() => setEnding(false)} done={back} />
   const allDone = !keys.some(left)
   return (
     <>
@@ -162,22 +162,55 @@ function Workout({ m, ex, back }: { m: W.Mine; ex: Record<string, PEx>; back: ()
     </>
   )
 }
-function Finish({ m, back, done }: { m: W.Mine; back: () => void; done: () => void }) {
-  const [ok, setOk] = useState<boolean | null>(null), [note, setNote] = useState(''), [err, setErr] = useState('')
-  const end = (v: boolean) => { if (!W.finish(m.id, v, note)) return setErr('Telefon nie pozwolił zapisać. Spróbuj ponownie.'); sendSoon(); done() }
+type Opt<T> = [T, string][]
+function Pick<T extends string | number>({ label, options, value, onPick }: { label: string; options: Opt<T>; value: T | undefined; onPick: (v: T | undefined) => void }) {
+  return (
+    <div role="group" aria-label={label} class="chips w">
+      {options.map(([v, t]) => <button key={String(v)} class="chip" aria-pressed={value === v} onClick={() => onPick(value === v ? undefined : v)}>{t}</button>)}
+    </div>
+  )
+}
+const VS: Opt<NonNullable<Pain['vs']>> = [['better', 'Lepiej'], ['same', 'Tak samo'], ['worse', 'Gorzej']]
+/** Pytanie o każdą aktywną kontuzję: czy bolało, jak mocno, czy lepiej niż ostatnio i przy którym ćwiczeniu. */
+function Finish({ m, ex, rany, back, done }: { m: W.Mine; ex: Record<string, PEx>; rany: { id: string; text: string }[]; back: () => void; done: () => void }) {
+  const [ok, setOk] = useState<boolean | undefined>(), [note, setNote] = useState(''), [err, setErr] = useState('')
+  const [pains, setPains] = useState<Record<string, Pain>>({})
+  const done_ = m.blocks.flatMap((b, i) => b.items.flatMap((t, j) => (m.sets[`${i}.${j}`]?.length && ex[t.exId] ? [[t.exId, ex[t.exId]!.name] as [string, string]] : [])))
+  const exOpts = [...new Map(done_).entries()]
+  const up = (id: string, text: string, p: Partial<Pain>) => setPains({ ...pains, [id]: { ...(pains[id] ?? { injury: id, text }), ...p } })
+  const missing = rany.filter((x) => pains[x.id]?.pain === undefined).length
+  const end = () => {
+    if (ok === undefined || missing) return
+    if (!W.finish(m.id, ok, ok ? '' : note, Object.values(pains))) return setErr('Telefon nie pozwolił zapisać. Spróbuj ponownie.')
+    sendSoon(); done()
+  }
   return (
     <>
       <header><button class="ic" onClick={back} aria-label="Wróć do treningu">‹</button><h1 class="mid">Koniec treningu</h1></header>
       <main>
+        {rany.map((x) => { const p = pains[x.id]; return (
+          <section class="stk card col" key={x.id}>
+            <h2>{x.text}</h2>
+            <p class="mut">Czy bolało podczas treningu?</p>
+            <Pick label={`${x.text}: czy bolało`} options={[[0, 'Nie'], [1, 'Tak']]} value={p?.pain === undefined ? undefined : p.pain ? 1 : 0}
+              onPick={(v) => up(x.id, x.text, v === undefined ? { pain: undefined, level: undefined, vs: undefined, exId: undefined, ex: undefined } : v ? { pain: true } : { pain: false, level: undefined, exId: undefined, ex: undefined })} />
+            {p?.pain && <>
+              <p class="mut">Jak mocno? 1 to lekko, 10 to bardzo</p>
+              <Pick label={`${x.text}: jak mocno`} options={Array.from({ length: 10 }, (_, n) => [n + 1, String(n + 1)] as [number, string])} value={p.level} onPick={(v) => up(x.id, x.text, { level: v })} />
+              {exOpts.length > 0 && <><p class="mut">Przy którym ćwiczeniu najbardziej?</p>
+                <Pick label={`${x.text}: przy którym ćwiczeniu`} options={exOpts} value={p.exId} onPick={(v) => up(x.id, x.text, { exId: v, ex: v ? ex[v]?.name : undefined })} /></>}
+            </>}
+            {p?.pain !== undefined && <><p class="mut">W porównaniu z poprzednim treningiem</p>
+              <Pick label={`${x.text}: w porównaniu z poprzednim`} options={VS} value={p.vs} onPick={(v) => up(x.id, x.text, { vs: v })} /></>}
+          </section>) })}
         <h2>Jak się czujesz po treningu?</h2>
-        <div class="two"><button class="btn" onClick={() => end(true)}>Wszystko OK</button><button class={ok === false ? 'btn' : 'btn s'} onClick={() => setOk(false)}>Coś było nie tak</button></div>
-        {ok === false && <>
-          <label><span class="lab">Co się działo? Trener to przeczyta</span><textarea rows={3} autoFocus value={note} onInput={(e) => setNote(e.currentTarget.value)} placeholder="np. bolało kolano przy przysiadzie" /></label>
-          <button class="btn" onClick={() => end(false)}>Zakończ i wyślij</button>
-        </>}
+        <div class="two"><button class={ok === true ? 'btn' : 'btn s'} aria-pressed={ok === true} onClick={() => setOk(true)}>Wszystko OK</button>
+          <button class={ok === false ? 'btn' : 'btn s'} aria-pressed={ok === false} onClick={() => setOk(false)}>Coś było nie tak</button></div>
+        {ok === false && <label><span class="lab">Co się działo? Trener to przeczyta</span><textarea rows={3} value={note} onInput={(e) => setNote(e.currentTarget.value)} placeholder="np. zakręciło mi się w głowie" /></label>}
         {err && <p class="err" role="alert">{err}</p>}
-        <p class="mut">Po zakończeniu wyniki trafią do trenera.</p>
+        <p class="mut">{missing ? `Odpowiedz jeszcze na pytania o ból (${missing}).` : ok === undefined ? 'Wybierz, jak się czujesz.' : 'Po zakończeniu wyniki trafią do trenera.'}</p>
       </main>
+      <footer><button class="btn" disabled={ok === undefined || !!missing} onClick={end}>Zakończ i wyślij</button></footer>
     </>
   )
 }
@@ -223,8 +256,77 @@ function Preview({ p, ex, back, begin }: { p: PPlan; ex: Record<string, PEx>; ba
   )
 }
 
+/* ---- zgoda i PIN ---- */
+function Consent() {
+  return (
+    <div class="stk">
+      <p>Twój trener prowadzi w tej aplikacji Twoje treningi. Zapisuje w niej Twoje wyniki, uwagi po treningu oraz informacje o kontuzjach i bólu. Informacje o zdrowiu mogą być zapisywane tylko za Twoją wyraźną zgodą.</p>
+      <ul class="how">
+        <li><b>Kto widzi:</b> tylko Twój trener.</li>
+        <li><b>Po co:</b> żeby dobierać treningi do Ciebie i do Twojego zdrowia.</li>
+        <li><b>Gdzie:</b> na serwerach firmy Supabase we Frankfurcie, w Unii Europejskiej.</li>
+        <li><b>Jak długo:</b> do końca współpracy z trenerem albo do wycofania zgody.</li>
+        <li><b>Twoje prawa:</b> zgodę możesz wycofać w każdej chwili na tej stronie. Możesz też poprosić trenera o wgląd w swoje dane, ich poprawienie albo usunięcie.</li>
+      </ul>
+    </div>
+  )
+}
+function PinInput({ label, value, set }: { label: string; value: string; set: (v: string) => void }) {
+  return <label><span class="lab">{label}</span><input class="num pin" inputMode="numeric" autocomplete="off" maxLength={6} value={value} onInput={(e) => set(e.currentTarget.value.replace(/\D/g, ''))} /></label>
+}
+function Gate({ why, name, again }: { why: 'nowy' | 'pin'; name: string; again: () => void }) {
+  const [yes, setYes] = useState(false), [pin, setPin] = useState(''), [pin2, setPin2] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
+  const go = async () => {
+    setBusy(true); setErr('')
+    const e = why === 'nowy' ? await begin(CLOUD.url, CLOUD.key, pin) : await unlock(CLOUD.url, CLOUD.key, pin)
+    setBusy(false)
+    if (e) { setErr(e); setPin(''); setPin2(''); if (/już ustawił/.test(e)) again() } else again()
+  }
+  const ready = pin.length >= 4 && (why === 'pin' || (yes && pin === pin2))
+  return (
+    <>
+      <header><h1>{name ? `Cześć, ${name}` : 'Twoje treningi'}</h1></header>
+      <main>
+        {why === 'nowy' ? <>
+          <h2>Zanim zaczniesz</h2>
+          <Consent />
+          <label class="check"><input type="checkbox" checked={yes} onChange={(e) => setYes(e.currentTarget.checked)} />
+            <span>Zgadzam się na zapisywanie moich danych o zdrowiu (kontuzje, ból) przez mojego trenera w celu prowadzenia treningów.</span></label>
+          <h2>Ustaw PIN</h2>
+          <p class="mut">4 do 6 cyfr. Będzie potrzebny, gdy otworzysz link na innym telefonie albo w innej przeglądarce. Na tym telefonie nie trzeba go wpisywać.</p>
+          <PinInput label="PIN" value={pin} set={setPin} />
+          <PinInput label="Powtórz PIN" value={pin2} set={setPin2} />
+          {pin2.length >= 4 && pin !== pin2 && <p class="err">PIN-y się różnią.</p>}
+        </> : <>
+          <h2>Wpisz PIN</h2>
+          <p class="mut">Ten link otwarto na nowym telefonie albo w nowej przeglądarce. Wpisz PIN ustawiony przy pierwszym otwarciu. Po 5 błędnych próbach link się zablokuje.</p>
+          <PinInput label="PIN" value={pin} set={setPin} />
+          <p class="mut">Nie pamiętasz PIN-u? Poproś trenera o nowy link.</p>
+        </>}
+        {err && <p class="err" role="alert">{err}</p>}
+      </main>
+      <footer><button class="btn" disabled={!ready || busy} onClick={() => void go()}>{busy ? 'Chwila…' : why === 'nowy' ? 'Zgadzam się i zaczynam' : 'Otwórz treningi'}</button></footer>
+    </>
+  )
+}
+function MyData({ zgoda, gone }: { zgoda?: number; gone: () => void }) {
+  const [open, setOpen] = useState(false), [sure, setSure] = useState(false), [err, setErr] = useState('')
+  const out = async () => { const k = key(), e = await withdraw(CLOUD.url, CLOUD.key); if (e) return setErr(e); if (k) W.forget(k); gone() }
+  if (!open) return <button class="btn s" onClick={() => setOpen(true)}>Twoje dane i zgoda</button>
+  return (
+    <section class="stk card col">
+      <h2>Twoje dane i zgoda</h2>
+      {zgoda && <p class="mut">Zgoda udzielona {day(zgoda)}.</p>}
+      <Consent />
+      <button class="btn s" onClick={() => (sure ? void out() : setSure(true))}>{sure ? 'Na pewno? Stuknij jeszcze raz' : 'Wycofaj zgodę i wyłącz link'}</button>
+      <p class="mut">Po wycofaniu zgody link przestanie działać, a trener zobaczy, że zgoda została wycofana. Wyniki znikną z tego telefonu. Te, które trener już dostał, zostają u niego, dopóki nie poprosisz o ich usunięcie.</p>
+      {err && <p class="err" role="alert">{err}</p>}
+    </section>
+  )
+}
+
 function App() {
-  const [got, set] = useState<Got | null>(null), [open, setOpen] = useState<string | null>(null), [err, setErr] = useState(''), [, tick] = useReducer((n: number) => n + 1, 0)
+  const [gone, setGone] = useState(false), [got, set] = useState<Got | null>(null), [open, setOpen] = useState<string | null>(null), [err, setErr] = useState(''), [, tick] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
     const t = () => tick(undefined as never)
     bump = t
@@ -236,12 +338,14 @@ function App() {
     return () => { off(); document.removeEventListener('visibilitychange', wake); removeEventListener('hashchange', go) }
   }, [])
   if (!got) return <main><p class="mut">Wczytuję treningi…</p></main>
+  if (!got.ok && (got.why === 'nowy' || got.why === 'pin')) return <Gate why={got.why} name={got.name} again={() => void load(CLOUD.url, CLOUD.key).then((g) => { if (g.ok && g.data.mine) W.merge(g.data.mine); set(g); sendSoon(0) })} />
+  if (gone) return <main><section class="empty"><h2>Zgoda wycofana</h2><p>Link już nie działa. Trener widzi, że zgoda została wycofana. Jeśli chcesz, poproś go o usunięcie zapisanych danych.</p></section></main>
   if (!got.ok || net.state === 'dead') {
     const why = got.ok ? 'dead' : got.why
     return (
       <main><section class="empty">
         <h2>{why === 'dead' ? 'Ten link już nie działa' : why === 'offline' ? 'Brak internetu' : 'Otwórz link od trenera'}</h2>
-        <p>{why === 'dead' ? 'Poproś trenera o nowy link.' : why === 'offline' ? 'Połącz się z internetem, żeby pobrać treningi.' : 'Treningi zobaczysz po otwarciu linku, który dostałeś od trenera.'}</p>
+        <p>{why === 'dead' ? 'Poproś trenera o nowy link.' : why === 'offline' ? 'Połącz się z internetem, żeby pobrać treningi.' : 'Treningi zobaczysz po otwarciu linku, który przysłał Ci trener.'}</p>
         {why === 'dead' && !!W.pendingMine().length && <p>Na tym telefonie są wyniki, których trener jeszcze nie dostał. Nie usuwaj strony, nowy link je wyśle.</p>}
       </section></main>
     )
@@ -249,7 +353,7 @@ function App() {
   const d = got.data, back = () => setOpen(null)
   const m = open ? W.mine().find((x) => x.id === open) ?? (W.forPlan(open)) : undefined
   if (m && m.endedAt) return <Results m={m} ex={d.ex} back={back} />
-  if (m) return <Workout key={m.id} m={W.forPlan(m.planId)!} ex={d.ex} back={back} />
+  if (m) return <Workout key={m.id} m={W.forPlan(m.planId)!} ex={d.ex} rany={d.rany ?? []} back={back} />
   const p = d.plans.find((x) => x.id === open)
   if (p) return <Preview p={p} ex={d.ex} back={back} begin={() => { const s = W.start(p); if (s) { sendSoon(); setOpen(s.id) } else setErr('Ten telefon nie pozwala zapisywać wyników. Otwórz link w zwykłym oknie Safari lub Chrome, nie w trybie prywatnym.') }} />
 
@@ -277,6 +381,7 @@ function App() {
               <span><b>{x.title || x.name}</b><small>{day(x.startedAt)} · serie: {Object.values(x.sets).flat().length}{x.error ? ' · nie wysłany' : x.v > x.sent ? ' · czeka na wysłanie' : ''}</small></span><span class="go">›</span></button>))}
           {doneTrainer.map(row)}
         </div></>}
+        <MyData zgoda={d.zgoda} gone={() => setGone(true)} />
         <p class="mut">To Twój osobisty link. Nie przekazuj go innym.</p>
       </main>
     </>

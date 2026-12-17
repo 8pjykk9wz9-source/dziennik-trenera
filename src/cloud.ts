@@ -68,9 +68,13 @@ export class Cloud {
   }
   pull(after: number, lim: number): Promise<Remote[]> { return this.rpc('pull', { after, lim }) }
   /** Osobisty link podopiecznego: w bazie tylko skrót klucza. */
+  accessState(client: string): Promise<AccessState | null> { return this.rpc('dostep_stan', { client }) }
   giveAccess(client: string, h: string): Promise<number> { return this.rpc('dostep_daj', { client, h }) }
   takeAccess(client: string): Promise<number> { return this.rpc('dostep_odbierz', { client }) }
   /** Nowe wyniki od podopiecznych, po numerze kolejnym. */
   results(after: number): Promise<{ seq: number; data: import('./types').ClientResult }[]> { return this.rpc('wyniki_pobierz', { after, lim: 100 }) }
   push(docs: { col: Col; base: number; data: Doc }[]): Promise<PushResult[]> { return this.rpc('push', { docs }) }
 }
+
+/** Stan osobistego linku: kiedy dany, czy jest zgoda i PIN, czy zablokowany albo wycofany. Czasy w ms. */
+export interface AccessState { od: number; zgoda: number | null; pin: boolean; zablokowany: boolean; wycofana: number | null; odebrany: number | null }

@@ -332,3 +332,20 @@ describe('podpowiedź progresji: ostrożnie', () => {
     expect(mergeSessions({ ...base, updatedAt: 5, clientV: 'b' }, { ...base, updatedAt: 3, seen: 3 }).seen).toBeUndefined()
   })
 })
+
+describe('ból od podopiecznego', () => {
+  it('odpowiedzi o kontuzje trafiają do ankiety, opis z profilu, obce kontuzje odrzucone', async () => {
+    const { fromClient } = await import('../src/logic')
+    const { data, plan } = await import('./fixtures')
+    const d = data(), p = plan()
+    d.clients.k!.injuries = [{ id: 'r1', text: 'Prawe kolano', since: 1, status: 'active', changed: 1, at: 1 }]
+    const w = { id: 'w-bol-0001', clientId: 'k', planId: 'p', name: '#1', title: '', startedAt: 10, endedAt: 20, blocks: p.blocks, sets: { '0.0': [{ amount: 8, weight: 70, at: 15 }] },
+      check: { ok: true, at: 20, pains: [{ injury: 'r1', text: 'zmyślone', pain: true, level: 4, vs: 'better', exId: 'a', ex: 'a' }, { injury: 'obca', text: 'X', pain: true }, { injury: 'r1', pain: 'tak' }] } }
+    const s = fromClient(d, w as never, 30)!
+    expect(s.check!.pains).toEqual([{ injury: 'r1', text: 'Prawe kolano', pain: true, level: 4, vs: 'better', exId: 'a', ex: 'a', at: 20 }])
+    const corrected = { ...s, check: { ...s.check!, pains: [{ ...s.check!.pains[0]!, level: 6, at: 40 }] } }
+    d.sessions[s.id] = corrected
+    const again = fromClient(d, { ...w, check: { ...w.check, note: 'x' } } as never, 50)!
+    expect(again.check!.pains[0]!.level).toBe(6)
+  })
+})

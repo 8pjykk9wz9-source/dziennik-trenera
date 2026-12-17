@@ -142,3 +142,6 @@ td{padding:8px 12px;border-bottom:1px solid var(--pl2);height:64px}td small{disp
 .pod footer .btn{width:100%}
 .val.up{color:#0b6b35}.val.up::before{background:#d6f5e0}
 .row .new{background:#d6f5e0;color:#0b6b35;border-radius:8px;padding:1px 6px;font-size:12px;font-weight:650}
+.pod label.check{display:flex;gap:12px;align-items:flex-start;font-weight:560}.pod label.check input{width:24px;height:24px;flex:none;margin-top:2px}
+.pod input.pin{font-size:28px;letter-spacing:.3em;text-align:center}
+.pod .card.col{flex-direction:column;align-items:stretch}

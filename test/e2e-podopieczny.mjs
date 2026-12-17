@@ -46,12 +46,22 @@ try {
   await t.btn('Zapisz').click(); await t.btn('Podopieczni').click(); await t.page.getByText('Wszystko zapisane w chmurze').waitFor()
   // podopieczny
   const p = await open(link)
+  // pierwsze otwarcie: zgoda i PIN, zanim cokolwiek zobaczy
+  await p.page.getByRole('heading', { name: 'Zanim zaczniesz' }).waitFor()
+  assert.ok(!(await p.page.locator('body').textContent()).includes('Do zrobienia'))
+  const goBtn = p.page.getByRole('button', { name: 'Zgadzam się i zaczynam' }); assert.ok(await goBtn.isDisabled())
+  await p.page.getByLabel('PIN', { exact: true }).fill('2580'); await p.page.getByLabel('Powtórz PIN').fill('2580'); assert.ok(await goBtn.isDisabled())
+  await p.page.getByRole('checkbox').check(); await p.shot('p2b-zgoda'); await goBtn.click()
   await p.page.getByText('Cześć, Ania').waitFor(); await p.shot('p3-lista')
   await p.page.locator('.row').first().click(); await p.page.getByText('Ćwiczenie po ludzku').waitFor(); await p.page.getByText('Plecy proste, ruch powoli.').waitFor(); await p.shot('p4-trening')
   const body = await p.page.locator('body').textContent()
   for (const secret of ['Prawe kolano', '600 111 222', 'ania@example.com', 'Lubi poranne', exName === 'Ćwiczenie po ludzku' ? 'x' : exName]) assert.ok(!body.includes(secret), `podopieczny widzi: ${secret}`)
   // bez internetu: zapisane treningi
   c.state.down = true; await p.page.reload(); await p.page.getByText(/Bez internetu. Pokazuję treningi/).waitFor(); c.state.down = false
+  // nowy telefon: PIN
+  const n = await open(link); await n.page.getByRole('heading', { name: 'Wpisz PIN' }).waitFor(); await n.shot('p3c-pin')
+  await n.page.getByLabel('PIN', { exact: true }).fill('1111'); await n.btn('Otwórz treningi').click(); await n.page.getByText('Zły PIN. Zostało prób: 4.').waitFor()
+  await n.page.getByLabel('PIN', { exact: true }).fill('2580'); await n.btn('Otwórz treningi').click(); await n.page.getByText('Cześć, Ania').waitFor(); await n.ctx.close()
   // ikona na ekranie: ten sam adres bez kotwicy też działa (klucz zapamiętany)
   await p.page.goto(URL0 + '/p/'); await p.page.getByText('Cześć, Ania').waitFor()
   await p.page.getByText('Dodaj skrót na ekran telefonu').waitFor(); await p.page.getByText('Do ekranu początkowego').waitFor(); await p.shot('p3b-skrot')
@@ -69,14 +79,20 @@ try {
   const chips = p.page.locator('main .chip'); assert.equal(await chips.count(), 3)
   await chips.last().click(); await p.page.getByText('Usunąć? Stuknij').click(); await p.page.waitForTimeout(200); assert.equal(await chips.count(), 2)
   c.state.down = false; await p.page.evaluate(() => dispatchEvent(new Event('online'))); await p.page.getByText('Zapisane i wysłane trenerowi.').waitFor()
-  await p.btn('Zakończ trening').click(); await p.btn('Coś było nie tak').click()
+  await p.btn('Zakończ trening').click()
+  const fin = p.page.getByRole('button', { name: 'Zakończ i wyślij' })
+  await p.page.getByRole('heading', { name: 'Prawe kolano' }).waitFor(); await p.btn('Coś było nie tak').click(); assert.ok(await fin.isDisabled())
+  await p.page.getByRole('group', { name: 'Prawe kolano: czy bolało' }).getByRole('button', { name: 'Tak' }).click()
+  await p.page.getByRole('group', { name: 'Prawe kolano: jak mocno' }).getByRole('button', { name: '4', exact: true }).click()
+  await p.page.getByRole('group', { name: 'Prawe kolano: przy którym ćwiczeniu' }).getByRole('button', { name: 'Ćwiczenie po ludzku' }).click()
+  await p.page.getByRole('group', { name: 'Prawe kolano: w porównaniu z poprzednim' }).getByRole('button', { name: 'Gorzej' }).click()
   await p.page.getByLabel(/Co się działo/).fill('Bolało lewe kolano'); await p.shot('p8-koniec'); await p.btn('Zakończ i wyślij').click()
   await p.page.getByRole('heading', { name: 'Zrobione' }).waitFor(); await p.page.waitForTimeout(1500); await p.shot('p9-zrobione')
   // trener widzi wyniki w historii
   await t.page.reload(); await t.page.getByText('Wszystko zapisane w chmurze').or(t.page.getByText('Dziennik trenera')).first().waitFor()
   await t.page.getByRole('heading', { name: 'Nowe od podopiecznych' }).waitFor({ timeout: 20000 }); await t.page.getByText(/Coś było nie tak: „Bolało lewe kolano”/).waitFor(); await t.shot('p9b-nowe')
   await t.page.getByText(/Coś było nie tak: „Bolało lewe kolano”/).click()
-  await t.page.getByText('Wyniki wpisał podopieczny').waitFor(); await t.page.getByText(/Bolało lewe kolano/).waitFor(); await t.shot('p10-trener')
+  await t.page.getByText('Wyniki wpisał podopieczny').waitFor(); await t.page.getByText(new RegExp(`Prawe kolano: ból 4/10, gorzej, przy: ${exName}`)).waitFor(); await t.page.getByText(/Bolało lewe kolano/).waitFor(); await t.shot('p10-trener')
   const clientSets = async () => (await c.docs(mail)).filter((d) => d.col === 'sessions' && d.data.from === 'client').flatMap((d) => d.data.blocks.flatMap((b) => b.items.flatMap((x) => x.sets))).length
   for (let i = 0; i < 40 && await clientSets() < 2; i++) await t.page.waitForTimeout(250)
   assert.equal((await c.docs(mail)).filter((d) => d.col === 'sessions' && d.data.from === 'client').flatMap((d) => d.data.blocks.flatMap((b) => b.items.flatMap((x) => x.sets))).length, 2)
@@ -100,6 +116,11 @@ try {
   await t.page.getByRole('button', { name: /Zmień trening/ }).first().click()
   await t.btn('Cofnij wysłanie').click(); await t.btn('Wróć').click(); await t.page.waitForTimeout(2500)
   await p.page.reload(); await p.page.getByText('Nowy trening pojawi się tu').waitFor()
+  await t.page.getByText(/Zgoda na dane o zdrowiu od/).waitFor()
+  // podopieczny wycofuje zgodę
+  await p.btn('Twoje dane i zgoda').click(); await p.btn('Wycofaj zgodę i wyłącz link').click(); await p.btn(/Na pewno/).click()
+  await p.page.getByRole('heading', { name: 'Zgoda wycofana' }).waitFor()
+  await t.btn('Wróć').click(); await t.page.locator('.row:has(.av)', { hasText: 'Ania' }).click(); await t.page.getByText(/^Zgoda wycofana/).waitFor(); await t.shot('p13-wycofana')
   // odebranie dostępu
   await t.btn('Odbierz dostęp').click(); await t.page.getByRole('button', { name: /Na pewno/ }).click(); await t.btn('Daj dostęp przez link').waitFor()
   await p.page.reload(); await p.page.getByText('Ten link już nie działa').waitFor(); await p.shot('p5-odebrany')

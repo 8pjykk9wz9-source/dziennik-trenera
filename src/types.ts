@@ -74,6 +74,6 @@ export type Col = keyof Data
 export interface ClientSet { amount: number; weight: number | null; secs?: number; at: number }
 export interface ClientResult {
   id: string; clientId: string; planId: string; name: string; title: string; startedAt: number; endedAt: number
-  blocks: Block<PlanItem>[]; sets: Record<string, ClientSet[]>; check?: { ok?: boolean; note?: string; at: number }
+  blocks: Block<PlanItem>[]; sets: Record<string, ClientSet[]>; check?: { ok?: boolean; note?: string; at: number; pains?: Pain[] }
 }
 export const COLS: Col[] = ['clients', 'exercises', 'plans', 'sessions']

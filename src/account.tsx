@@ -124,6 +124,8 @@ function linkError(e: unknown) {
   return new Error('Nie udało się. Spróbuj ponownie.')
 }
 export const canLink = () => !!cloud && !!ui.store.owner
+/** Stan linku z serwera. Null bez internetu. */
+export const accessState = async (clientId: string) => { try { return cloud ? await cloud.accessState(clientId) : null } catch { return null } }
 
 /* ---- wyniki od podopiecznych ---- */
 let pulling = false
