@@ -30,7 +30,7 @@ export function CheckForm({ id }: { id: string }) {
   }
   return (
     <>
-      <div class="ask"><b>Czy wszystko OK?</b><Chips options={[[1, 'Tak'], [0, 'Nie']]} value={check?.ok === undefined ? -1 : check.ok ? 1 : 0} onPick={(v) => up({ ok: v === 1 })} />
+      <div class="ask"><div class="yn"><b>Czy wszystko OK?</b><Chips options={[[1, 'Tak'], [0, 'Nie']]} value={check?.ok === undefined ? -1 : check.ok ? 1 : 0} onPick={(v) => up({ ok: v === 1 })} /></div>
         {check?.ok === false && <>
           <textarea rows={2} aria-label="Co było nie tak" placeholder="Co było nie tak?" value={check.note ?? ''} onInput={(e) => up({ note: e.currentTarget.value })} />
           {!!check.note?.trim() && <button class="btn s" onClick={report}>Zapisz to jako kontuzję</button>}
@@ -40,8 +40,8 @@ export function CheckForm({ id }: { id: string }) {
         return (
           <div class="ask" key={p.injury} role="group" aria-label={`Kontuzja: ${p.text}`}>
             <b>{p.text}</b><small>{last ? `Ostatnio ${painText(last.p)} · ${when(last.s.startedAt, last.s.approx)}` : 'Pierwsze pytanie o tę kontuzję'}</small>
-            <span class="lab">Czy pojawił się ból?</span>
-            <Chips options={[[0, 'Nie'], [1, 'Tak']]} value={p.pain === undefined ? -1 : p.pain ? 1 : 0} onPick={(v) => pain(v ? { ...p, pain: true } : { injury: p.injury, text: p.text, pain: false })} />
+            <div class="yn"><span>Czy pojawił się ból?</span>
+            <Chips options={[[0, 'Nie'], [1, 'Tak']]} value={p.pain === undefined ? -1 : p.pain ? 1 : 0} onPick={(v) => pain(v ? { ...p, pain: true } : { injury: p.injury, text: p.text, pain: false })} /></div>
             {p.pain && <>
               <span class="lab">Jak mocno, od 1 do 10</span>
               <div class="grid num">{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <button key={n} aria-pressed={p.level === n} onClick={() => pain({ ...p, level: n })}>{nf(n)}</button>)}</div>
