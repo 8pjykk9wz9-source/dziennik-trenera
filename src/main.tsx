@@ -154,7 +154,7 @@ function ClientView({ id }: { id: string }) {
         <Access id={id} />
         <div class="bar"><h2>Historia</h2>{!!hist.length && <button class="chip" onClick={() => ui.go({ v: 'sum', id })}>Podsumowanie dla AI</button>}</div>
         {hist.length ? <div class="stk">{hist.map((s) => (
-          <button class="row sm" key={s.id} onClick={() => ui.go({ v: 'sess', id: s.id })}><span class="lt grey">{s.name.slice(0, 4)}</span><span><b>{s.title || s.name}</b><small>{when(s.startedAt, s.approx)} · serie: {setCount(s)}</small></span><span class="go">›</span></button>
+          <button class="row sm" key={s.id} onClick={() => ui.go({ v: 'sess', id: s.id })}><span class="lt grey">{s.name.slice(0, 4)}</span><span><b>{s.title || s.name}</b><small>{when(s.startedAt, s.approx)} · serie: {setCount(s)}{s.from === 'client' ? ' · wpisał podopieczny' : ''}</small></span><span class="go">›</span></button>
         ))}</div> : <p class="mut">Pojawi się po pierwszym zakończonym treningu.</p>}
         </div>
       </main>
@@ -170,6 +170,7 @@ function SessionView({ id }: { id: string }) {
       <header><button class="ic" onClick={back} aria-label="Wróć">‹</button><Name text={`${s.name} · ${c?.name ?? '?'}`} /></header>
       <main>
         <p class="mut">{when(s.startedAt, s.approx)}{!s.approx && ` · ${Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000))} min`} · serie: {setCount(s)}</p>
+        {s.from === 'client' && <p class="mut"><b>Wyniki wpisał podopieczny</b> przez swój link.</p>}
         {s.approx && <p class="mut">Przepisane z notatek. Data jest przybliżona, a wynik jest tylko tam, gdzie był zanotowany.</p>}
         <AfterCard s={s} />
         {s.blocks.map((b, i) => (

@@ -54,6 +54,10 @@ export interface Session extends Doc {
   check?: Check
   /** Usunięte serie: bez tego wróciłyby przy łączeniu z wersją z innego urządzenia. */
   gone?: string[]
+  /** Wyniki wpisał sam podopieczny przez swój link. */
+  from?: 'client'
+  /** Skrót ostatnio przyjętej wersji wyników od podopiecznego: ta sama wersja nie nadpisze poprawek trenera. */
+  clientV?: string
   cur: string | null
   rest: { end: number; len: number } | null
   /** stop: chwila pauzy. Po wznowieniu start przesuwa się o długość pauzy. */
@@ -64,4 +68,10 @@ export interface Data {
   plans: Record<string, Plan>; sessions: Record<string, Session>
 }
 export type Col = keyof Data
+/** Wyniki od podopiecznego. sets: klucz to „blok.ćwiczenie” w blocks, czyli w planie, który widział. */
+export interface ClientSet { amount: number; weight: number | null; secs?: number; at: number }
+export interface ClientResult {
+  id: string; clientId: string; planId: string; name: string; title: string; startedAt: number; endedAt: number
+  blocks: Block<PlanItem>[]; sets: Record<string, ClientSet[]>; check?: { ok?: boolean; note?: string; at: number }
+}
 export const COLS: Col[] = ['clients', 'exercises', 'plans', 'sessions']

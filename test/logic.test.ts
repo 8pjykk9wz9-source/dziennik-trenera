@@ -249,3 +249,38 @@ describe('nazwa dla podopiecznego', () => {
     expect(shownName(base)).toBe('Seated DB press')
   })
 })
+
+describe('wyniki od podopiecznego', () => {
+  it('stają się treningiem w historii z oznaczeniem, tylko po zakończeniu albo 12 godzinach', async () => {
+    const { fromClient } = await import('../src/logic')
+    const { data, plan } = await import('./fixtures')
+    const d = data(), p = plan()
+    const w = { id: 'w-12345678', clientId: 'k', planId: 'p', name: '#1', title: 'Góra', startedAt: 1000, endedAt: 0, blocks: p.blocks,
+      sets: { '0.0': [{ amount: 8, weight: 70, at: 2000 }, { amount: 7, weight: 70, at: 3000 }], '1.0': [{ amount: 30, weight: 5, at: 4000 }] } }
+    expect(fromClient(d, w, 5000)).toBeNull()
+    const s = fromClient(d, { ...w, endedAt: 6000, check: { ok: false, note: 'Bolał łokieć', at: 6000 } }, 7000)!
+    expect(s).toMatchObject({ id: 'w-12345678', from: 'client', endedAt: 6000, check: { ok: false, note: 'Bolał łokieć' } })
+    expect(s.blocks[0]!.items[0]!.sets.map((x) => [x.amount, x.weight, x.by])).toEqual([[8, 70, 'podopieczny'], [7, 70, 'podopieczny']])
+    expect(s.blocks[1]!.items[0]!.sets[0]!.weight).toBeNull()
+    expect(fromClient(d, w, 4000 + 13 * 3600e3)!.endedAt).toBe(4000)
+    d.sessions[s.id] = s
+    expect(fromClient(d, { ...w, endedAt: 6000, check: { ok: false, note: 'Bolał łokieć', at: 6000 } }, 8000)).toBeNull()
+    d.sessions[s.id] = { ...s, deleted: true }
+    expect(fromClient(d, { ...w, endedAt: 9000 }, 9000)).toBeNull()
+  })
+})
+
+describe('wyniki od podopiecznego: ochrona', () => {
+  it('zepsute dane nie wywracają aplikacji, a poprawki trenera zostają', async () => {
+    const { fromClient } = await import('../src/logic')
+    const { data, plan } = await import('./fixtures')
+    const d = data(), p = plan(), base = { id: 'w-abcdefgh', clientId: 'k', planId: 'p', name: '#1', title: '', startedAt: 1, endedAt: 9, blocks: p.blocks, sets: {} }
+    for (const bad of [{ ...base, blocks: 'x' }, { ...base, blocks: [null, { items: null }] }, { ...base, sets: { '0.0': [null, { amount: 'x' }] } }, { ...base, name: 5 }, null])
+      expect(() => fromClient(d, bad as never, 10)).not.toThrow()
+    const s = fromClient(d, { ...base, sets: { '0.0': [{ amount: 5, weight: 70, at: 5 }] } }, 10)!
+    d.sessions[s.id] = { ...s, blocks: s.blocks.map((b) => ({ ...b, items: b.items.map((t) => ({ ...t, sets: t.sets.map((x) => ({ ...x, amount: 6 })) })) })) }
+    expect(fromClient(d, { ...base, sets: { '0.0': [{ amount: 5, weight: 70, at: 5 }] } }, 20)).toBeNull()
+    d.sessions['w-trener1'] = { ...s, id: 'w-trener1', from: undefined }
+    expect(fromClient(d, { ...base, id: 'w-trener1' }, 20)).toBeNull()
+  })
+})

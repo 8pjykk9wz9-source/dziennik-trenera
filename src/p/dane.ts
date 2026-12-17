@@ -1,11 +1,11 @@
 // Widok podopiecznego: dane z osobistego linku. Trzymamy ostatnią wersję na telefonie, żeby działało bez internetu.
 import type { Measure, Range, WeightKind } from '../types'
 
-export interface PEx { name: string; how?: string | null; measure: Measure; weight: WeightKind; unit: 'kg' | 'lbs'; perSide: boolean }
+export interface PEx { name: string; how?: string | null; measure: Measure; weight: WeightKind; unit: 'kg' | 'lbs'; perSide: boolean; step?: number }
 export interface PItem { exId: string; amount: Range | null; secs?: number | null; load: Range | null; note?: string | null }
 export interface PBlock { section: string; sets: Range; rest: number; items: PItem[] }
 export interface PPlan { id: string; name: string; title: string; sentAt: number; doneAt: number | null; blocks: PBlock[] }
-export interface PData { name: string; plans: PPlan[]; ex: Record<string, PEx> }
+export interface PData { name: string; plans: PPlan[]; ex: Record<string, PEx>; mine?: Omit<import('../types').ClientResult, 'clientId'>[] }
 export type Got = { ok: true; data: PData; at: number; fresh: boolean } | { ok: false; why: 'nokey' | 'dead' | 'offline' }
 
 const KEY = 'podopieczny-klucz', CACHE = 'podopieczny-dane'

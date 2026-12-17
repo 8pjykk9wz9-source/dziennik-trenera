@@ -1,8 +1,9 @@
 import { useRef, useState } from 'preact/hooks'
 import { Cloud, CloudError } from './cloud'
 import { CLOUD } from './config'
-import { strayPlan } from './logic'
+import { cleanResult, fromClient, missingExercises, strayPlan } from './logic'
 import { Sync } from './sync'
+import type { ClientResult } from './types'
 import { isWide, Sheet, ui } from './ui'
 
 const cloud = CLOUD.url ? new Cloud(CLOUD.url, CLOUD.key) : null
@@ -17,7 +18,7 @@ function tidy() {
 export function startSync() {
   ui.store.subscribe(tidy); tidy()
   if (!cloud) return
-  sync = new Sync(ui.store, cloud, () => { tidy(); ui.notify() })
+  sync = new Sync(ui.store, cloud, () => { tidy(); ui.notify(); if (sync!.status === 'ok') void pullResults() })
   ui.store.subscribe(() => { if (ui.store.owner && ui.store.pending().length) sync!.later() })
   addEventListener('online', () => sync!.later(0))
   document.addEventListener('visibilitychange', () => sync!.later(0))
@@ -123,3 +124,36 @@ function linkError(e: unknown) {
   return new Error('Nie udało się. Spróbuj ponownie.')
 }
 export const canLink = () => !!cloud && !!ui.store.owner
+
+/* ---- wyniki od podopiecznych ---- */
+let pulling = false
+/** Pobiera wyniki wpisane przez podopiecznych i zapisuje je jako treningi trenera. Numer ostatniego pobranego trzymamy osobno dla każdego konta. */
+export async function pullResults() {
+  const owner = ui.store.owner
+  if (!cloud || !owner || pulling) return
+  pulling = true
+  const key = `wyniki-po-${owner}`, waitKey = `wyniki-czekaja-${owner}`
+  // Niezakończone treningi czekają tutaj, aż podopieczny je zakończy albo minie 12 godzin od ostatniej serii.
+  let waiting: Record<string, ClientResult> = {}
+  try { waiting = JSON.parse(localStorage.getItem(waitKey) ?? '{}') ?? {} } catch { /* zaczynamy od pustej */ }
+  const take = (raw: ClientResult) => {
+    const w = cleanResult(raw)
+    if (!w) return // zepsuty zapis: pomijamy go, żeby nie zatrzymał następnych
+    try {
+      if (missingExercises(ui.store.data, w)) { waiting[w.id] = w; return }
+      const s = fromClient(ui.store.data, w, Date.now())
+      if (s) ui.store.put('sessions', s)
+      if (s || w.endedAt || ui.store.data.sessions[w.id]?.deleted) delete waiting[w.id]; else waiting[w.id] = w
+    } catch { delete waiting[w.id] }
+  }
+  try {
+    for (const w of Object.values(waiting)) take(w)
+    for (;;) {
+      const after = Number(localStorage.getItem(key) ?? 0), list = await cloud.results(after)
+      for (const r of list) take(r.data)
+      localStorage.setItem(waitKey, JSON.stringify(waiting))
+      if (list.length) localStorage.setItem(key, String(list.at(-1)!.seq))
+      if (list.length < 100) break
+    }
+  } catch { /* spróbujemy przy następnej synchronizacji */ } finally { pulling = false }
+}

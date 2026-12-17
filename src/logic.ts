@@ -1,5 +1,5 @@
 import { catName } from './cats'
-import type { Block, Client, Data, Doc, Injury, InjuryStatus, Pain, ExConfig, Exercise, Plan, PlanItem, Range, Session, SessionItem, SetRec } from './types'
+import type { Block, Client, ClientResult, ClientSet, Data, Doc, Injury, InjuryStatus, Pain, ExConfig, Exercise, Plan, PlanItem, Range, Session, SessionItem, SetRec } from './types'
 
 export const uid = () => crypto.randomUUID()
 export const nf = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',')
@@ -407,4 +407,66 @@ export function findExercises(data: Data, q: string, cat = ''): Exercise[] {
   return alive(data.exercises)
     .filter((e) => (!cat || e.cat === cat) && words.every((w) => norm([e.name, e.shown ?? '', ...e.aliases].join(' ')).includes(w)))
     .sort((a, b) => a.name.localeCompare(b.name, 'pl'))
+}
+
+/* ---- wyniki od podopiecznego ---- */
+/** Zamienia wyniki od podopiecznego w zwykły trening. Null: nic nowego albo trener usunął ten trening.
+ *  Niezakończony trening czeka, chyba że od ostatniej serii minęło 12 godzin. */
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '')
+const rng = (r: unknown): Range | null => { const x = r as Range | null; return x && num(x.min) && num(x.max) ? { min: x.min, max: x.max } : null }
+/** Wyniki przychodzą z telefonu podopiecznego: bierzemy tylko to, co ma właściwy kształt. Null: nie da się ich użyć. */
+export function cleanResult(raw: unknown): ClientResult | null {
+  const w = raw as Record<string, unknown> | null
+  if (!w || typeof w !== 'object' || typeof w.id !== 'string' || typeof w.clientId !== 'string' || typeof w.planId !== 'string' || !num(w.startedAt) || !Array.isArray(w.blocks)) return null
+  const blocks = (w.blocks as unknown[]).slice(0, 40).map((b) => {
+    const x = b as Record<string, unknown> | null
+    if (!x || !Array.isArray(x.items)) return null
+    const items = (x.items as unknown[]).slice(0, 20).map((i) => {
+      const t = i as Record<string, unknown> | null
+      return t && typeof t.exId === 'string' ? { exId: t.exId, amount: rng(t.amount), load: rng(t.load), note: str(t.note, 200), ...(num(t.secs) && { secs: t.secs }), ...(num(t.goal) && { goal: t.goal }) } : null
+    })
+    return { section: str(x.section, 20) || 'main', sets: rng(x.sets) ?? { min: 1, max: 1 }, rest: num(x.rest) ? x.rest : 0, items: items as (PlanItem | null)[] }
+  })
+  const sets: Record<string, ClientSet[]> = {}
+  for (const [k, v] of Object.entries((w.sets && typeof w.sets === 'object' ? w.sets : {}) as Record<string, unknown>)) {
+    if (!/^\d{1,2}\.\d{1,2}$/.test(k) || !Array.isArray(v)) continue
+    sets[k] = v.slice(0, 50).flatMap((q): ClientSet[] => { const x = q as Record<string, unknown> | null; return x && num(x.amount) && num(x.at) ? [{ amount: x.amount, weight: num(x.weight) ? x.weight : null, at: x.at, ...(num(x.secs) && { secs: x.secs }) }] : [] })
+  }
+  const c = w.check as Record<string, unknown> | undefined
+  return { id: w.id, clientId: w.clientId, planId: w.planId, name: str(w.name, 12), title: str(w.title, 60), startedAt: w.startedAt, endedAt: num(w.endedAt) ? w.endedAt : 0,
+    blocks: blocks as Block<PlanItem>[], sets, ...(c && typeof c === 'object' && num(c.at) && { check: { at: c.at, ...(typeof c.ok === 'boolean' && { ok: c.ok }), ...(str(c.note, 1000) && { note: str(c.note, 1000) }) } }) }
+}
+const hashOf = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) }
+/** Czy na tym urządzeniu brakuje ćwiczeń z wyników (np. jeszcze nie pobrane z chmury). Wtedy czekamy, zamiast zgubić serie. */
+export const missingExercises = (data: Data, w: ClientResult) => w.blocks.some((b) => b?.items.some((t) => t && !data.exercises[t.exId]))
+export function fromClient(data: Data, raw: ClientResult, now: number): Session | null {
+  const w = cleanResult(raw)
+  if (!w) return null
+  const old = data.sessions[w.id], v = hashOf(JSON.stringify(w))
+  if (old?.deleted || !data.clients[w.clientId] || data.clients[w.clientId]!.deleted) return null
+  // Tylko trening od tego samego podopiecznego i tylko nowa wersja: poprawki trenera zostają.
+  if (old && (old.from !== 'client' || old.clientId !== w.clientId || old.clientV === v)) return null
+  const all = Object.values(w.sets ?? {}).flat(), last = Math.max(w.startedAt, ...all.map((x) => x.at))
+  const endedAt = w.endedAt || (now - last > 12 * 3600e3 ? last : 0)
+  if (!endedAt) return null
+  const blocks: Block<SessionItem>[] = []
+  w.blocks.forEach((b, i) => {
+    if (!b) return
+    const items = b.items.flatMap((p, j): SessionItem[] => {
+      const e = p && data.exercises[p.exId]
+      if (!p || !e) return []
+      const sets = (w.sets?.[`${i}.${j}`] ?? []).map((x, k): SetRec => ({ id: `${w.id}-${i}-${j}-${k}`, amount: x.amount, weight: e.weight === 'none' ? null : x.weight, ...(e.measure === 'repsTime' && { secs: x.secs ?? 0 }), at: x.at, by: 'podopieczny' }))
+      return [{ exId: p.exId, amount: p.amount, ...(p.secs !== undefined && { secs: p.secs }), load: p.load, ...(p.goal !== undefined && { goal: p.goal }), note: p.note ?? '', id: `${w.id}-${i}-${j}`, ex: configOf(e), sets }]
+    })
+    if (items.length) blocks.push({ section: b.section, sets: b.sets, rest: b.rest, items })
+  })
+  const check = w.check ? { at: w.check.at, ...(w.check.ok !== undefined && { ok: w.check.ok }), ...(w.check.note && { note: w.check.note, noteAt: w.check.at }), pains: [] } : undefined
+  let s: Session = { id: w.id, updatedAt: old?.updatedAt ?? 0, clientId: w.clientId, planId: w.planId, name: w.name || 'Trening', title: w.title ?? '',
+    startedAt: w.startedAt, endedAt, blocks, from: 'client', clientV: v, ...(check && { check }), cur: null, rest: null, watch: null }
+  s = closeCheck(data, s)
+  // Odpowiedzi o bólu, które trener zaznaczył sam, zostają.
+  if (old?.check?.pains.some((p) => p.pain !== undefined) && s.check) s = { ...s, check: { ...s.check, pains: old.check.pains } }
+  if (old && JSON.stringify({ ...old, updatedAt: 0 }) === JSON.stringify({ ...s, updatedAt: 0 })) return null
+  return s
 }

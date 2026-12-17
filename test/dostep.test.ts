@@ -66,3 +66,43 @@ it('zepsuty dokument nie psuje widoku, a gość nie odbierze dostępu', async ()
   await expect(q(null, 'select public.dostep_odbierz($1)', ['ania'])).rejects.toThrow()
   expect((await see('klucz-ani-5')).name).toBe('Ania')
 })
+
+const save = async (k: string, w: object) => (await q(null, 'select public.podopieczny_zapisz($1, $2) r', [k, JSON.stringify(w)])).rows[0].r
+const results = async (who: string, after = 0) => (await q(who, 'select public.wyniki_pobierz($1, 100) r', [after])).rows[0].r
+it('podopieczny zapisuje wyniki wysłanego treningu, a trener je pobiera', async () => {
+  await put(T, 'plans', { id: 'nowy', updatedAt: 1, clientId: 'ania', name: 'T2', title: 'Dół', order: 0, sentAt: 200, blocks: [{ section: 'main', sets: { min: 2, max: 2 }, rest: 60, items: [item('e2')] }] })
+  await give(T, 'ania', 'klucz-ani-6')
+  const w = { id: 'wynik-0001', planId: 'nowy', startedAt: 1000, endedAt: 0, blocks: [], sets: { '0.0': [{ amount: 8, weight: 40, at: 1100 }] } }
+  const n1 = await save('klucz-ani-6', w)
+  const n2 = await save('klucz-ani-6', { ...w, endedAt: 2000, clientId: 'bob' })
+  expect(n2).toBeGreaterThan(n1)
+  const got = await results(T)
+  expect(got.map((r: any) => r.data.id)).toEqual(['wynik-0001'])
+  expect(got[0].data).toMatchObject({ clientId: 'ania', endedAt: 2000 })
+  expect(await results(T, n2)).toEqual([])
+  expect(await results(I)).toEqual([])
+  expect((await see('klucz-ani-6')).mine.map((m: any) => m.id)).toEqual(['wynik-0001'])
+})
+it('podopieczny nie zapisze do niewysłanego ani cudzego treningu, ani po usunięciu przez trenera', async () => {
+  await give(T, 'bob', 'klucz-boba-2').catch(() => {}) // Bob jest usunięty: dostępu nie ma
+  await expect(save('klucz-ani-6', { id: 'wynik-0002', planId: 'szkic', startedAt: 1, endedAt: 0, blocks: [], sets: {} })).rejects.toThrow(/cofnął/)
+  await expect(save('klucz-ani-6', { id: 'wynik-0003', planId: 'bobowy', startedAt: 1, endedAt: 0, blocks: [], sets: {} })).rejects.toThrow(/cofnął/)
+  await expect(save('klucz-ani-6', { id: 'zły id!', planId: 'nowy' })).rejects.toThrow(/zły zapis/)
+  await expect(save('zgadywany', { id: 'wynik-0004', planId: 'nowy' })).rejects.toThrow(/link nie działa/)
+  await put(T, 'sessions', { id: 'wynik-0005', updatedAt: 1, clientId: 'ania', planId: 'nowy', startedAt: 1, endedAt: 2, blocks: [], deleted: true })
+  await expect(save('klucz-ani-6', { id: 'wynik-0005', planId: 'nowy', startedAt: 1, endedAt: 0, blocks: [], sets: {} })).rejects.toThrow(/usunął/)
+  // zaczęty trening da się dokończyć po cofnięciu wysłania
+  await put(T, 'plans', { id: 'nowy', updatedAt: 2, clientId: 'ania', name: 'T2', title: 'Dół', order: 0, blocks: [] })
+  await expect(save('klucz-ani-6', { id: 'wynik-0001', planId: 'nowy', startedAt: 1000, endedAt: 3000, blocks: [], sets: {} })).resolves.toBeTruthy()
+  await expect(q(null, 'select public.wyniki_pobierz(0, 10)')).rejects.toThrow()
+  await expect(q(T, 'select * from public.wyniki')).rejects.toThrow()
+})
+it('zły kształt wyników i numer treningu trenera są odrzucane', async () => {
+  await put(T, 'plans', { id: 'nowy', updatedAt: 3, clientId: 'ania', name: 'T2', title: 'Dół', order: 0, sentAt: 300, blocks: [] })
+  const ok = { id: 'wynik-0010', planId: 'nowy', startedAt: 1, endedAt: 0, blocks: [], sets: {} }
+  for (const bad of [{ ...ok, blocks: 'x' }, { ...ok, sets: [] }, { ...ok, startedAt: 'x' }, { ...ok, blocks: [{ items: 'x' }] }, { ...ok, blocks: [{ items: [{ exId: 5 }] }] }, { ...ok, pad: 'x'.repeat(60000) }])
+    await expect(save('klucz-ani-6', bad)).rejects.toThrow(/zły zapis|check/)
+  await put(T, 'sessions', { id: 'trenera-001', updatedAt: 1, clientId: 'ania', planId: 'nowy', startedAt: 1, endedAt: 2, blocks: [] })
+  await expect(save('klucz-ani-6', { ...ok, id: 'trenera-001' })).rejects.toThrow(/zły zapis/)
+  await expect(save('klucz-ani-6', ok)).resolves.toBeTruthy()
+})

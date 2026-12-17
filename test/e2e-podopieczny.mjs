@@ -54,8 +54,40 @@ try {
   c.state.down = true; await p.page.reload(); await p.page.getByText(/Bez internetu. Pokazuję treningi/).waitFor(); c.state.down = false
   // ikona na ekranie: ten sam adres bez kotwicy też działa (klucz zapamiętany)
   await p.page.goto(URL0 + '/p/'); await p.page.getByText('Cześć, Ania').waitFor()
-  // cofnięcie wysłania
-  await t.page.locator('.row:has(.av)', { hasText: 'Ania' }).click(); await t.page.getByRole('button', { name: /Zmień trening/ }).first().click()
+  await p.page.getByText('Dodaj skrót na ekran telefonu').waitFor(); await p.page.getByText('Do ekranu początkowego').waitFor(); await p.shot('p3b-skrot')
+  await p.btn('Rozumiem').click(); await p.page.reload(); await p.page.getByText('Cześć, Ania').waitFor(); assert.equal(await p.page.getByText('Dodaj skrót na ekran telefonu').count(), 0)
+  // podopieczny robi trening
+  await p.page.locator('.row').first().click(); await p.btn('Zacznij trening').click()
+  const saveSet = () => p.page.getByRole('button', { name: /^Zapisz serię \d+ z \d+$/ }).click()
+  await p.page.getByRole('button', { name: 'Powtórzenia: więcej' }).click()
+  await saveSet(); await p.page.getByText(/^1\. /).waitFor(); await saveSet()
+  await p.page.getByText('Zapisane i wysłane trenerowi.').waitFor(); await p.shot('p6-seria')
+  c.state.down = true; await saveSet(); await p.page.getByText(/gdy wróci internet/).waitFor()
+  await p.page.reload(); await p.page.getByText(/W trakcie · serie: 3/).waitFor(); await p.shot('p7-w-trakcie')
+  await p.page.getByText(/W trakcie/).click()
+  // superseria: serie rozłożone na ćwiczenia, razem 3; omyłkę usuwa się dwoma stuknięciami
+  const chips = p.page.locator('main .chip'); assert.equal(await chips.count(), 3)
+  await chips.last().click(); await p.page.getByText('Usunąć? Stuknij').click(); await p.page.waitForTimeout(200); assert.equal(await chips.count(), 2)
+  c.state.down = false; await p.page.evaluate(() => dispatchEvent(new Event('online'))); await p.page.getByText('Zapisane i wysłane trenerowi.').waitFor()
+  await p.btn('Zakończ trening').click(); await p.btn('Coś było nie tak').click()
+  await p.page.getByLabel(/Co się działo/).fill('Bolało lewe kolano'); await p.shot('p8-koniec'); await p.btn('Zakończ i wyślij').click()
+  await p.page.getByRole('heading', { name: 'Zrobione' }).waitFor(); await p.page.waitForTimeout(1500); await p.shot('p9-zrobione')
+  // trener widzi wyniki w historii
+  await t.page.reload(); await t.page.getByText('Wszystko zapisane w chmurze').or(t.page.getByText('Dziennik trenera')).first().waitFor()
+  await t.page.locator('.row:has(.av)', { hasText: 'Ania' }).click()
+  await t.page.getByText(/wpisał podopieczny/).waitFor({ timeout: 20000 }); await t.page.getByText(/wpisał podopieczny/).first().click()
+  await t.page.getByText('Wyniki wpisał podopieczny').waitFor(); await t.page.getByText(/Bolało lewe kolano/).waitFor(); await t.shot('p10-trener')
+  const clientSets = async () => (await c.docs(mail)).filter((d) => d.col === 'sessions' && d.data.from === 'client').flatMap((d) => d.data.blocks.flatMap((b) => b.items.flatMap((x) => x.sets))).length
+  for (let i = 0; i < 40 && await clientSets() < 2; i++) await t.page.waitForTimeout(250)
+  assert.equal((await c.docs(mail)).filter((d) => d.col === 'sessions' && d.data.from === 'client').flatMap((d) => d.data.blocks.flatMap((b) => b.items.flatMap((x) => x.sets))).length, 2)
+  await t.btn('Wróć').click(); await t.btn('Wróć').click()
+  // drugi trening: wysłanie i cofnięcie
+  await t.page.locator('.row:has(.av)', { hasText: 'Ania' }).click()
+  await t.btn('Ułóż trening').click(); await t.page.locator('.sheet .row').first().click()
+  if (await t.btn('Rozumiem').count()) await t.btn('Rozumiem').click()
+  await t.btn('Wyślij podopiecznemu').click(); await t.btn('Wróć').click(); await t.page.waitForTimeout(2500)
+  await p.page.reload(); await p.page.getByRole('heading', { name: 'Do zrobienia' }).waitFor(); assert.equal(await p.page.getByText('Nowy trening pojawi się tu').count(), 0)
+  await t.page.getByRole('button', { name: /Zmień trening/ }).first().click()
   await t.btn('Cofnij wysłanie').click(); await t.btn('Wróć').click(); await t.page.waitForTimeout(2500)
   await p.page.reload(); await p.page.getByText('Nowy trening pojawi się tu').waitFor()
   // odebranie dostępu
@@ -65,4 +97,4 @@ try {
   const q = await open(URL0 + '/p/#zgadywany-klucz-zgadywany-klucz'); await q.page.getByText('Ten link już nie działa').waitFor()
   assert.deepEqual(errors, []); console.log('OK: osobisty link podopiecznego')
   await Promise.all([t.ctx.close(), p.ctx.close(), q.ctx.close()])
-} catch (e) { console.error('BŁĄD', e); process.exitCode = 1 } finally { process.kill(-server.pid); await c.close() }
+} catch (e) { console.error('BŁĄD', e); process.exitCode = 1 } finally { process.kill(-server.pid); setTimeout(() => process.exit(), 3000); await c.close() }

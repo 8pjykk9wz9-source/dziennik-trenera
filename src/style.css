@@ -133,3 +133,10 @@ td{padding:8px 12px;border-bottom:1px solid var(--pl2);height:64px}td small{disp
 .tr.up{background:light-dark(#d5f5de,#12401f);color:light-dark(#0c5a25,#8ff0ab)}.tr.down{background:light-dark(#fde0e3,#4a161d);color:light-dark(#9c1322,#ffb0b8)}.tr.zero{background:none;color:var(--mut)}.tr.new{background:none;color:var(--mut);padding:0}
 }
 @media (min-width:900px) and (max-width:1199px) and (min-height:560px){main.client{display:flex}.bar{flex-wrap:wrap}aside{width:200px}}
+
+/* Widok podopiecznego (/p/) */
+.pod .card{flex-direction:column;align-items:stretch;gap:8px}.pod .pt{display:flex;gap:12px;align-items:center}.pod .pt>span:nth-child(2){flex:1}.pod .pt small{display:block}
+.pod .card>.lt+span{flex:1}.pod .card:has(>.lt){flex-direction:row;align-items:flex-start}
+.pod .how{margin:0;padding-left:20px;display:grid;gap:4px}.pod small.how{color:var(--ink)}
+.pod .now .chip,.pod .card .chip{min-height:40px}
+.pod footer .btn{width:100%}
