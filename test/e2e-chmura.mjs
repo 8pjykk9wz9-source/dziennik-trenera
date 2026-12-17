@@ -6,15 +6,16 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { devices, webkit } from 'playwright'
 import { cloud, PASS } from './chmura.mjs'
+const SHIFT = Number(process.env.PORT_SHIFT ?? 0) // pozwala puścić testy w kilku kopiach naraz
 const [file, shots] = process.argv.slice(2), out = mkdtempSync(join(tmpdir(), 'dziennik-www-'))
-const c = await cloud(4198), mail = 'trener@example.test'
+const c = await cloud(4198 + SHIFT), mail = 'trener@example.test'
 execSync(`npx vite build --outDir "${out}" --emptyOutDir`, { env: { ...process.env, VITE_CLOUD_URL: c.url, VITE_CLOUD_KEY: 'klucz' }, stdio: 'ignore' })
-const server = spawn('npx', ['vite', 'preview', '--port', '4197', '--strictPort', '--outDir', out], { stdio: 'ignore', detached: true })
+const server = spawn('npx', ['vite', 'preview', '--port', String(4197 + SHIFT), '--strictPort', '--outDir', out], { stdio: 'ignore', detached: true })
 const { defaultBrowserType: _, ...phone } = devices['iPhone 14'], errors = []
 const open = async (dir, scheme = 'light') => {
   const ctx = await webkit.launchPersistentContext(dir, { ...phone, colorScheme: scheme }), page = ctx.pages()[0] ?? await ctx.newPage()
   page.on('pageerror', (e) => errors.push(String(e))); page.setDefaultTimeout(8000)
-  for (let i = 0; ; i++) try { await page.goto('http://localhost:4197/'); break } catch (e) { if (i > 20) throw e; await new Promise((r) => setTimeout(r, 300)) }
+  for (let i = 0; ; i++) try { await page.goto(`http://localhost:${4197 + SHIFT}/`); break } catch (e) { if (i > 20) throw e; await new Promise((r) => setTimeout(r, 300)) }
   return { ctx, page, btn: (name) => page.getByRole('button', { name, exact: true }), shot: (n) => shots && page.screenshot({ path: join(shots, n + '.png') }) }
 }
 const newDir = () => mkdtempSync(join(tmpdir(), 'dziennik-')), sets = async () => (await c.docs(mail)).filter((d) => d.col === 'sessions').flatMap((d) => d.data.blocks.flatMap((b) => b.items.flatMap((t) => t.sets))).length

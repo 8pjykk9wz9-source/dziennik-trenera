@@ -5,14 +5,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { devices, webkit } from 'playwright'
+const SHIFT = Number(process.env.PORT_SHIFT ?? 0) // pozwala puścić testy w kilku kopiach naraz
 const [file, shots] = process.argv.slice(2)
-const server = spawn('npx', ['vite', 'preview', '--port', '4199', '--strictPort'], { stdio: 'ignore', detached: true })
+const server = spawn('npx', ['vite', 'preview', '--port', String(4199 + SHIFT), '--strictPort'], { stdio: 'ignore', detached: true })
 const dir = mkdtempSync(join(tmpdir(), 'dziennik-')), errors = []
 const { defaultBrowserType: _, ...phone } = devices['iPhone 14']
 const launch = async (scheme = 'light') => {
   const ctx = await webkit.launchPersistentContext(dir, { ...phone, colorScheme: scheme }), page = ctx.pages()[0] ?? await ctx.newPage()
   page.on('pageerror', (e) => errors.push(String(e))); page.setDefaultTimeout(6000)
-  for (let i = 0; ; i++) try { await page.goto('http://localhost:4199/'); break } catch (e) { if (i > 20) throw e; await new Promise((r) => setTimeout(r, 300)) }
+  for (let i = 0; ; i++) try { await page.goto(`http://localhost:${4199 + SHIFT}/`); break } catch (e) { if (i > 20) throw e; await new Promise((r) => setTimeout(r, 300)) }
   return { ctx, page }
 }
 const shot = (p, n) => shots && p.screenshot({ path: join(shots, n + '.png') })

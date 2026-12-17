@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { webkit } from 'playwright'
+const SHIFT = Number(process.env.PORT_SHIFT ?? 0) // pozwala puścić testy w kilku kopiach naraz
 const [file, shots] = process.argv.slice(2), DAY = 86400000, now = Date.now()
 const data = JSON.parse(readFileSync(file)), ex = Object.fromEntries(data.exercises.map((e) => [e.id, e])), plans = data.plans
 data.clients = ['Ada', 'Bartek', 'Celina', 'Darek', 'Ela', 'Filip'].map((name, i) => ({ id: `k${i}`, updatedAt: 1, name, hue: (18 + i * 67) % 360, note: '' }))
@@ -15,14 +16,14 @@ data.sessions = [[12, 1], [9, 0], [6, -1], [4, 1], [1, 0]].flatMap(([n, dir], c)
       return { ...t, id: `t${c}-${k}-${i}-${j}`, ex: e, sets: [0, 1].map((q) => ({ id: `x${c}-${k}-${i}-${j}-${q}`, at, by: 'trener', amount: t.amount?.min ?? 8, ...(t.secs && { secs: t.secs }), weight: e.weight === 'none' ? null : Math.max(0, (t.load?.min ?? 20) + step * e.step) })) } }) })) }
 }))
 const demo = join(mkdtempSync(join(tmpdir(), 'dziennik-')), 'demo.json'); writeFileSync(demo, JSON.stringify(data))
-const server = spawn('npx', ['vite', 'preview', '--port', '4196', '--strictPort'], { stdio: 'ignore', detached: true })
+const server = spawn('npx', ['vite', 'preview', '--port', String(4196 + SHIFT), '--strictPort'], { stdio: 'ignore', detached: true })
 try {
   const b = await webkit.launch(), errors = []
   for (const scheme of ['light', 'dark']) {
     const page = await b.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: scheme }), btn = (name) => page.getByRole('button', { name, exact: true })
     page.on('pageerror', (e) => errors.push(String(e))); page.setDefaultTimeout(6000)
     const shot = (n) => shots && page.screenshot({ path: join(shots, `k-${scheme}-${n}.png`) })
-    for (let i = 0; ; i++) try { await page.goto('http://localhost:4196/'); break } catch (e) { if (i > 20) throw e; await new Promise((r) => setTimeout(r, 300)) }
+    for (let i = 0; ; i++) try { await page.goto(`http://localhost:${4196 + SHIFT}/`); break } catch (e) { if (i > 20) throw e; await new Promise((r) => setTimeout(r, 300)) }
     await btn('Wczytaj dane z pliku').click(); await page.locator('input[type=file]').setInputFiles(demo); await page.getByText(/Wczytano pozycje/).waitFor(); await btn('Zamknij').click()
     const row = (n) => page.locator('tbody tr', { hasText: n }).first().innerText()
     assert.equal(await page.locator('tbody tr').count(), 6); assert.match(await row('Ada'), /12/); assert.match(await row('Ela'), /Za mało danych/); assert.match(await row('Filip'), /Jeszcze bez treningu/); await shot('1-lista')
@@ -50,7 +51,7 @@ try {
     await page.getByRole('button', { name: /„Pośladki”/ }).waitFor(); assert.equal(await page.locator('.list .row').count(), 3); assert.equal(await page.getByText('Dupa').count(), 0)
     await page.getByRole('button', { name: /Zmień nazwę/ }).click(); await page.getByLabel('Nazwa', { exact: true }).fill('chwyt'); await btn('Połącz partie').click(); await page.getByRole('button', { name: /„Chwyt”/ }).waitFor(); assert.equal(await page.locator('.list .row').count(), 4)
     // adresy ekranów i podsumowanie dla AI
-    const at = () => new URL(page.url()).hash, B = 'http://localhost:4196/'
+    const at = () => new URL(page.url()).hash, B = `http://localhost:${4196 + SHIFT}/`
     assert.equal(at(), '#/cwiczenia'); await btn('Podopieczni').click(); await page.locator('tbody tr', { hasText: 'Celina' }).click(); assert.equal(at(), '#/podopieczny/k2')
     await btn('Uzupełnij profil').click(); await page.getByLabel('Telefon').fill('600 100 200'); await page.getByLabel('E-mail').fill('celina@example.com'); await page.getByLabel('Cel').fill('Setka na ławce'); await page.getByLabel('Notatka').fill('Uraz kolana\nŚrody i piątki'); await page.getByLabel('Imię').press('End'); for (let i = 0; i < 6; i++) await page.getByLabel('Imię').press('Backspace'); await btn('Gotowe').click()
     assert.equal(await page.locator('h1').innerText(), 'Celina'); assert.equal(await page.getByRole('link', { name: '600 100 200' }).getAttribute('href'), 'tel:600100200'); assert.equal(await page.getByRole('link', { name: 'celina@example.com' }).getAttribute('href'), 'mailto:celina@example.com')
