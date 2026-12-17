@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks'
 import { catList, catName, hue, moveCat, toCat } from './cats'
 import { findExercises, hasTimer, norm, uid, unitOf } from './logic'
 import type { ExConfig, Exercise, Measure, WeightKind } from './types'
-import { Chips, H, Sheet, ui } from './ui'
+import { Chips, H, Sheet, Switch, ui } from './ui'
 
 const MEASURES: [Measure, string][] = [['reps', 'Powtórzenia'], ['time', 'Czas'], ['repsTime', 'Powtórzenia × czas'], ['distance', 'Dystans']]
 const WEIGHTS: [WeightKind, string][] = [['none', 'Bez ciężaru'], ['total', 'Łączny'], ['perHand', 'Na rękę'], ['added', 'Dodatkowy']]
@@ -35,22 +35,24 @@ export function ExerciseForm({ start, isNew, onSave, onClose }: { start: Exercis
     ui.store.put('exercises', doc); onSave(doc)
   }
   return (
-    <Sheet title={isNew ? 'Nowe ćwiczenie' : 'Ustawienia ćwiczenia'} onClose={onClose}>
+    <Sheet title={isNew ? 'Nowe ćwiczenie' : 'Ustawienia ćwiczenia'} onClose={onClose} foot={<>
+      {err && <p class="err" role="alert">{err}</p>}
+      <button class="btn" onClick={save}>Zapisz</button></>}>
       <label><span class="lab">Nazwa</span><input value={e.name} onInput={(x) => up({ name: x.currentTarget.value })} /></label>
       {isNew && !more && <div><span class="lab">Typ</span>
         <Chips options={PRESETS.map((p, i) => [i, p[0]])} value={PRESETS.findIndex((p) => p[1] === e.measure && p[2] === e.weight)}
           onPick={(i) => up({ measure: PRESETS[i]![1], weight: PRESETS[i]![2] })} /></div>}
       {more && <>
-        <div><span class="lab">Co zapisujemy</span><Chips options={MEASURES} value={e.measure} onPick={(measure) => up({ measure })} /></div>
-        <div><span class="lab">Ciężar</span><Chips options={WEIGHTS} value={e.weight} onPick={(weight) => up({ weight })} />
+        <div><span class="lab">Co zapisujemy</span><Switch options={MEASURES} value={e.measure} onPick={(measure) => up({ measure })} /></div>
+        <div><span class="lab">Ciężar</span><Switch options={WEIGHTS} value={e.weight} onPick={(weight) => up({ weight })} />
           {e.weight === 'added' && <p class="mut">Np. do masy ciała albo na sztangę.</p>}</div>
-        {e.weight !== 'none' && <>
-          <div><span class="lab">Jednostka</span><Chips options={[['kg', 'kg'], ['lbs', 'lbs']]} value={e.unit} onPick={(unit) => up({ unit })} /></div>
-          <div><span class="lab">Krok plusa i minusa</span><Chips options={[0.5, 1, 1.25, 2.5, 5].map((n) => [n, String(n).replace('.', ',')])} value={e.step} onPick={(step) => up({ step })} /></div>
-        </>}
+        {e.weight !== 'none' && <div class="two wrap">
+          <div class="unit"><span class="lab">Jednostka</span><Switch options={[['kg', 'kg'], ['lbs', 'lbs']]} value={e.unit} onPick={(unit) => up({ unit })} /></div>
+          <div class="step"><span class="lab">Krok plusa i minusa</span><Switch options={[0.5, 1, 1.25, 2.5, 5].map((n) => [n, String(n).replace('.', ',')])} value={e.step} onPick={(step) => up({ step })} /></div>
+        </div>}
       </>}
       {e.measure === 'time' && <div><span class="lab">Stoper</span>
-        <Chips options={[[1, 'Ze stoperem'], [0, 'Bez stopera']]} value={hasTimer(e) ? 1 : 0} onPick={(v) => up({ timer: v === 1 })} /></div>}
+        <Switch options={[[1, 'Ze stoperem'], [0, 'Bez stopera']]} value={hasTimer(e) ? 1 : 0} onPick={(v) => up({ timer: v === 1 })} /></div>}
       <div class="chips w">
         <button class="chip" aria-pressed={e.perSide} onClick={() => up({ perSide: !e.perSide })}>Na stronę</button>
         {more && <button class="chip" aria-pressed={e.rir} onClick={() => up({ rir: !e.rir })}>RIR przy zapisie</button>}
@@ -62,8 +64,6 @@ export function ExerciseForm({ start, isNew, onSave, onClose }: { start: Exercis
       {newCat !== null && <label><span class="lab">Nazwa nowej partii</span><input autoFocus maxLength={40} value={newCat} onInput={(x) => { setNewCat(x.currentTarget.value); setErr('') }} /></label>}
       {more && <label><span class="lab">Inne nazwy, po przecinku</span><input value={aliases} onInput={(x) => setAliases(x.currentTarget.value)} /></label>}
       {!isNew && <p class="mut">Zmiany zadziałają od następnego treningu. Zapisane wyniki się nie zmienią.</p>}
-      {err && <p class="err" role="alert">{err}</p>}
-      <button class="btn" onClick={save}>Zapisz</button>
     </Sheet>
   )
 }

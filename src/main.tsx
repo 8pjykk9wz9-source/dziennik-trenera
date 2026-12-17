@@ -5,12 +5,12 @@ import { Account, cloudText, CloudStatus, startSync } from './account'
 import { hue } from './cats'
 import { ExerciseList, openForm } from './exercises'
 import { ClientProgress, Overview, Side, Summary } from './desk'
-import { alive, fmtGoal, fmtSets, history, letters, sessionText, setCount, side, uid, whyText } from './logic'
+import { alive, fmtGoal, history, letters, sessionText, setCount, uid, whyText } from './logic'
 import { NewPlanSheet, PlanView, start, Templates, TemplateSheet } from './plan'
 import { Store } from './store'
 import type { ProfileField } from './types'
-import { Avatar, Danger, H, isWide, mmss, Sheet, ui, useNow, when } from './ui'
-import { liveSessions, SetSheet, Work } from './work'
+import { Avatar, Danger, H, isWide, mmss, Name, Sheet, ToastBar, ui, useNow, when } from './ui'
+import { liveSessions, SetButtons, Work } from './work'
 import './style.css'
 
 // Nowa wersja czeka, aż trener sam ją włączy: aplikacja nie przeładuje się w trakcie treningu.
@@ -137,7 +137,7 @@ function ClientView({ id }: { id: string }) {
   const live = liveSessions().find((s) => s.clientId === id)
   return (
     <>
-      <header><button class="ic" onClick={() => ui.go({ v: 'home' })} aria-label="Wróć">‹</button><h1 class="mid">{c.name}</h1></header>
+      <header><button class="ic" onClick={() => ui.go({ v: 'home' })} aria-label="Wróć">‹</button><Name text={c.name} />{!isWide() && <button class="chip pfb" aria-label="Uzupełnij profil" onClick={() => ui.open(() => <ProfileSheet id={id} />)}>Profil</button>}</header>
       <main class="client">
         {isWide() && <ClientProgress id={id} />}
         <div class="rail">
@@ -148,15 +148,14 @@ function ClientView({ id }: { id: string }) {
               <div class="it" key={p.id}><button class="o" onClick={() => start(id, p)}>
                 <span class="lt grey">{p.name}</span><span><b>{p.title || p.name}</b><small>Ćwiczenia: {p.blocks.reduce((a, b) => a + b.items.length, 0)}</small></span><b class="go sm">Start</b>
               </button><button class="ar" aria-label={`Zmień trening: ${p.title || p.name}`} onClick={() => ui.go({ v: 'plan', id: p.id })}>✎</button></div>))}
-            <button class="btn" onClick={() => ui.open(() => <NewPlanSheet client={id} />)}>Ułóż trening</button>
-            <button class="btn s" onClick={() => start(id, null)}>Pusty trening</button>
+            <div class="two"><button class="btn" onClick={() => ui.open(() => <NewPlanSheet client={id} />)}>Ułóż trening</button>
+              <button class="btn s fit" onClick={() => start(id, null)}>Pusty trening</button></div>
           </div></>}
-        <Profile id={id} />
-        <h2>Historia</h2>
+        <div class="pf"><Profile id={id} /></div>
+        <div class="bar"><h2>Historia</h2>{!!hist.length && <button class="chip" onClick={() => ui.go({ v: 'sum', id })}>Podsumowanie dla AI</button>}</div>
         {hist.length ? <div class="stk">{hist.map((s) => (
-          <button class="row" key={s.id} onClick={() => ui.go({ v: 'sess', id: s.id })}><span class="lt grey">{s.name.slice(0, 4)}</span><span><b>{s.title || s.name}</b><small>{when(s.startedAt, s.approx)} · serie: {setCount(s)}</small></span><span class="go">›</span></button>
+          <button class="row sm" key={s.id} onClick={() => ui.go({ v: 'sess', id: s.id })}><span class="lt grey">{s.name.slice(0, 4)}</span><span><b>{s.title || s.name}</b><small>{when(s.startedAt, s.approx)} · serie: {setCount(s)}</small></span><span class="go">›</span></button>
         ))}</div> : <p class="mut">Pojawi się po pierwszym zakończonym treningu.</p>}
-        {!!hist.length && <button class="btn s" onClick={() => ui.go({ v: 'sum', id })}>Podsumowanie dla AI</button>}
         </div>
       </main>
     </>
@@ -168,7 +167,7 @@ function SessionView({ id }: { id: string }) {
   const copy = async () => { try { await navigator.clipboard.writeText(sessionText(s)); ui.say('Skopiowano. Wklej w notatkach') } catch { ui.say('Nie udało się skopiować') } }
   return (
     <>
-      <header><button class="ic" onClick={back} aria-label="Wróć">‹</button><h1 class="mid">{s.name} · {c?.name}</h1></header>
+      <header><button class="ic" onClick={back} aria-label="Wróć">‹</button><Name text={`${s.name} · ${c?.name ?? '?'}`} /></header>
       <main>
         <p class="mut">{when(s.startedAt, s.approx)}{!s.approx && ` · ${Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000))} min`} · serie: {setCount(s)}</p>
         {s.approx && <p class="mut">Przepisane z notatek. Data jest przybliżona, a wynik jest tylko tam, gdzie był zanotowany.</p>}
@@ -178,16 +177,19 @@ function SessionView({ id }: { id: string }) {
             {b.items.map((t, j) => (
               <div class="card" key={t.id}>
                 <span class="lt c" style={H(hue(t.ex.cat))}>{lt[i]}{j + 1}</span>
-                <span><b>{t.ex.name}</b><small>{t.sets.length ? `${fmtSets(t.sets, t.ex)}${side(t.ex)}` : `Bez wyniku${t.amount || t.load ? ` · cel ${fmtGoal(t, t.ex)}` : ''}`}{t.note && ` · ${t.note}`}</small>{whyText(t) && <small>0: {whyText(t)}</small>}{t.comment && <small>„{t.comment}”</small>}
-                  <span class="sets num">{t.sets.map((x, n) => <button key={x.id} aria-label={`Popraw serię ${n + 1}: ${t.ex.name}`} onClick={() => ui.open(() => <SetSheet id={id} item={t.id} set={x.id} n={n + 1} />)}>{fmtSets([x], t.ex)}{x.rir !== undefined && ` · RIR ${x.rir}`}</button>)}</span>
+                <span><b>{t.ex.name}</b>{!t.sets.length && <small>Bez wyniku{(t.amount || t.load) && ` · cel ${fmtGoal(t, t.ex)}`}</small>}{t.note && <small>{t.note}</small>}
+                  <SetButtons id={id} t={t} name={`: ${t.ex.name}`} />
+                  {whyText(t) && <small>0: {whyText(t)}</small>}{t.comment && <small>„{t.comment}”</small>}
                 </span>
               </div>
             ))}
           </section>
         ))}
-        <button class="btn s" onClick={() => ui.open(() => <TemplateSheet from={s} />)}>Zrób z tego plan</button>
-        <button class="btn s" onClick={copy}>Kopiuj jako tekst</button>
-        <Danger label="Usuń z historii" onConfirm={() => { ui.store.remove('sessions', id); back() }} />
+        <div class="acts">
+          <button class="btn s" onClick={() => ui.open(() => <TemplateSheet from={s} />)}>Zrób z tego plan</button>
+          <button class="btn s" onClick={copy}>Kopiuj jako tekst</button>
+          <Danger label="Usuń z historii" onConfirm={() => { ui.store.remove('sessions', id); back() }} />
+        </div>
       </main>
     </>
   )
@@ -236,7 +238,7 @@ function App() {
     <>
       {ui.store.failed && <p class="alarm" role="alert">Ostatnia zmiana nie jest jeszcze zapisana. Nie zamykaj aplikacji, próbuję ponownie.</p>}
       {isWide() ? <><Side openData={() => ui.open(() => <BackupSheet />)} /><div class={`pane ${ui.view.v}`}><Screen /></div></> : <Screen />}
-      {ui.toast && <div class="toast" role="status"><span>{ui.toast.text}</span>{ui.toast.undo && <button onClick={() => { const f = ui.toast?.undo; ui.toast = null; f?.(); ui.notify() }}>Cofnij</button>}</div>}
+      <ToastBar />
       {ui.sheet?.()}
     </>
   )
