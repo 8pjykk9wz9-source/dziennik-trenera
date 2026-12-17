@@ -33,7 +33,8 @@ export function fmtGoal(t: PlanItem, e: ExConfig): string {
   const p: string[] = []
   if (t.amount) p.push(e.measure === 'repsTime' ? `${range(t.amount)} × ${nf(t.secs ?? 0)} s` : `${range(t.amount)} ${unitOf(e)}`)
   if (t.load && e.weight !== 'none') p.push(fmtWeight(range(t.load), e))
-  return p.join(' · ') + side(e)
+  if (p.length) p[0] += side(e)
+  return p.join(' · ')
 }
 
 /* ---- stoper ---- */
