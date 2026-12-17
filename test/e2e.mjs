@@ -100,7 +100,15 @@ try {
   await page.locator('.it .o', { hasText: 'Wyciskanie' }).click(); await page.getByText('Ostatnio 75 kg × 5, 5 pow.').waitFor(); await shot(page, '12-ostatnio')
   // układanie treningu na podstawie ostatniego
   await btn('Wróć').click(); await page.locator('.row.big').click(); await btn('Zakończ').click(); await btn('Odrzuć trening').click(); await page.getByRole('button', { name: /Na pewno/ }).click(); await page.locator('.row:has(.av)').first().click()
-  await btn('Ułóż trening').click(); await shot(page, '14-uloz'); await page.locator('.sheet .row').first().click(); await page.getByLabel('Opis').waitFor(); assert.equal(await page.getByLabel('Nazwa').inputValue(), '#38'); await shot(page, '15-plan')
+  await btn('Ułóż trening').click(); await shot(page, '14-uloz'); await page.locator('.sheet .row').first().click(); await page.getByLabel('Opis').waitFor(); assert.equal(await page.getByLabel('Nazwa').inputValue(), '#38')
+  // wskazówki: karta przy pierwszym wejściu znika na stałe, a „?” otwiera je w każdej chwili
+  await shot(page, '15a-wskazowki'); await page.locator('.tipc', { hasText: 'Przeciągnij za kropki' }).waitFor(); await btn('Rozumiem').click(); assert.equal(await page.locator('.tipc').count(), 0)
+  await btn('Jak to działa').click(); await page.getByRole('dialog', { name: 'Jak to działa' }).getByText('Zmiany zapisują się same').waitFor(); await shot(page, '15c-jak-to-dziala'); await btn('Gotowe').click(); await shot(page, '15-plan')
+  const full = await page.evaluate(() => { const m = document.querySelector('main').getBoundingClientRect(); return [...document.querySelectorAll('main .it')].filter((x) => { const r = x.getBoundingClientRect(); return r.top >= m.top && r.bottom <= m.bottom }).length })
+  console.log(`Całe ćwiczenia na ekranie: ${full}`); assert.ok(full >= 4, `widać tylko ${full}`)
+  // najwęższy telefon: nic nie wystaje, a każde pole ma co najmniej 44 px
+  const fits = () => page.evaluate(() => ({ wide: [document.documentElement, ...document.querySelectorAll('main, .box, .box button')].filter((x) => x.scrollWidth > x.clientWidth + 1).length, small: [...document.querySelectorAll('header button, main button, main input, footer button')].filter((x) => { const r = x.getBoundingClientRect(); return r.width < 43.9 || r.height < 43.9 }).map((x) => x.getAttribute('aria-label') ?? x.innerText) }))
+  const size = page.viewportSize(); assert.deepEqual(await fits(), { wide: 0, small: [] }); await page.setViewportSize({ width: 320, height: 568 }); assert.deepEqual(await fits(), { wide: 0, small: [] }); await shot(page, '15d-320'); await page.setViewportSize(size)
   const order = async () => (await page.locator('main .it b').allInnerTexts()).join('|'), was = await order()
   const drag = async (name, target, dy, n) => {
     const g = btn(`Przesuń: ${name}`); await g.scrollIntoViewIfNeeded(); const a = await g.boundingBox(), x = a.x + a.width / 2; let y = a.y + a.height / 2
@@ -130,7 +138,7 @@ try {
   await page.locator('.it .o', { hasText: 'Wyciskanie' }).click(); await page.getByLabel('Uwaga').fill('pauza 2 s'); await shot(page, '16d-okno'); await btn('Gotowe').click(); await bench.filter({ hasText: 'pauza 2 s' }).filter({ hasText: '4–6 pow.' }).filter({ hasText: '80 kg' }).waitFor()
   await page.locator('.it .o', { hasText: 'Lazy man curl' }).click(); await btn('Zamień na inne ćwiczenie').click(); await page.getByLabel('Szukaj ćwiczenia').fill('chin ups'); await page.getByRole('button', { name: /^Chin ups\b/ }).first().click(); assert.match(await order(), /Chin ups/); assert.doesNotMatch(await order(), /Lazy man/)
   await btn('Cofnij').click(); assert.match(await order(), /Lazy man/)
-  await ctx.close(); ({ ctx, page } = await launch('dark')); await page.locator('.it', { hasText: 'Wyciskanie' }).filter({ hasText: '4–6 pow.' }).filter({ hasText: '80 kg' }).waitFor(); await shot(page, '17-plan-ciemny')
+  await ctx.close(); ({ ctx, page } = await launch('dark')); await page.locator('.it', { hasText: 'Wyciskanie' }).filter({ hasText: '4–6 pow.' }).filter({ hasText: '80 kg' }).waitFor(); assert.equal(await page.locator('.tipc').count(), 0); await shot(page, '17-plan-ciemny')
   await btn('Wróć').click(); await page.getByRole('button', { name: /#38.*Start/ }).waitFor(); await shot(page, '18-osoba'); await page.getByRole('button', { name: /#38.*Start/ }).click()
   await page.locator('.it .o', { hasText: 'Wyciskanie' }).click(); await page.getByText('cel 4–6 pow. · 80 kg').waitFor()
   // od zera, a pusty plan nie zostaje
@@ -141,12 +149,27 @@ try {
   await btn('Zakończ').click(); await btn('Odrzuć trening').click(); await page.getByRole('button', { name: /Na pewno/ }).click()
   await page.locator('.row:has(.av)').first().click(); await page.getByRole('button', { name: /serie:/ }).click(); await btn('Zrób z tego plan').click(); await page.getByLabel('Nazwa planu').fill('Klatka'); await shot(page, '19-zapisz-plan'); await btn('Zapisz plan').click(); await page.getByText('Zapisano w Planach: Klatka').waitFor()
   await btn('Zrób z tego plan').click(); await page.getByLabel('Nazwa planu').fill('klatka'); await page.getByText('Plan o tej nazwie już jest').waitFor(); assert.equal(await btn('Zapisz plan').isDisabled(), true); await btn('Zamknij').click()
-  await btn('Wróć').click(); await btn('Wróć').click(); await btn('Plany').click(); await shot(page, '20-plany'); assert.equal(await page.locator('main .row').count(), 1); await page.getByRole('button', { name: /Klatka/ }).click()
+  await btn('Wróć').click(); await btn('Wróć').click(); await btn('Plany').click(); await shot(page, '20-plany'); assert.equal(await page.locator('main .row').count(), 1); await page.getByRole('button', { name: /Klatka/ }).click(); await page.locator('.tipc', { hasText: 'szablon dla wszystkich' }).waitFor(); await btn('Rozumiem').click()
   const tpl = await page.locator('main').innerText(); assert.match(tpl, /Wyciskanie\n5 pow\./); assert.doesNotMatch(tpl, /\d (kg|lbs)|lekko bez bólu|ostatnio/); await shot(page, '21-plan')
   await page.locator('.it .o', { hasText: 'Wyciskanie' }).click(); assert.equal(await page.getByLabel(/^Ciężar/).count(), 0); await page.locator('.sheet').getByRole('button', { name: 'Gotowe' }).click(); await btn('Gotowe').click()
   await btn('Podopieczni').click(); await btn('+ Dodaj podopiecznego').click(); await page.getByLabel('Imię').fill('Ola'); await btn('Dodaj').click(); await btn('Ułóż trening').waitFor(); assert.equal(await page.getByRole('button', { name: /Start$/ }).count(), 0)
   await btn('Ułóż trening').click(); await shot(page, '22-z-planu'); await page.locator('.sheet').getByRole('button', { name: /Klatka/ }).click(); await page.getByText('Ola: trening').waitFor()
-  await btn('Usuń: Wyciskanie').click(); await page.getByLabel('Opis').fill('Klatka Oli'); assert.doesNotMatch(await page.locator('main').innerText(), /Wyciskanie/); await btn('Wróć').click(); await page.getByRole('button', { name: /Klatka Oli.*Start$/ }).waitFor(); await btn('Wróć').click()
+  // pojedyncze ćwiczenie: serie, przerwa, cel i ciężar w jednej ramce; przeciąganie do superserii, na jej początek i między części
+  await btn('Usuń: Wyciskanie').click(); const one = page.locator('.box', { hasText: 'Single arm DB press' }), ola = await order(); assert.equal(await one.locator('.sup').count(), 0); assert.equal(await one.getByRole('button', { name: /^(Serie|Przerwa|Cel|Ciężar)/ }).count(), 4)
+  await btn('Ciężar: Single arm DB press').click(); await page.getByLabel('Inna wartość').fill('12,5'); await btn('OK').click()
+  await one.locator('.o').click(); await page.getByLabel('Uwaga').fill('łokieć blisko tułowia, pauza na dole'); await btn('Gotowe').click(); await one.getByText('łokieć blisko').waitFor(); await one.scrollIntoViewIfNeeded(); await shot(page, '22b-pojedyncze')
+  assert.deepEqual(await fits(), { wide: 0, small: [] }); await page.setViewportSize({ width: 320, height: 568 }); await one.scrollIntoViewIfNeeded(); assert.deepEqual(await fits(), { wide: 0, small: [] }); await shot(page, '22c-320'); await page.setViewportSize(size)
+  assert.equal(await drag('Single arm DB press', 'Cable flys', 3, '22d-do-superserii'), 'W superserii B'); assert.match(await order(), /Cable flys\|Single arm DB press\|/); await btn('Cofnij').click(); assert.equal(await order(), ola)
+  assert.equal(await drag('Single arm DB press', 'Cable flys', -(await page.locator('main .it', { hasText: 'Cable flys' }).boundingBox()).height, null), 'W superserii B'); assert.match(await order(), /Single arm DB press\|Cable flys\|/); await btn('Cofnij').click(); assert.equal(await order(), ola)
+  const firstPre = ola.split('|')[0]; assert.equal(await drag('Single arm DB press', firstPre, -150, null), 'Osobno'); assert.equal((await order()).split('|')[0], 'Single arm DB press'); await btn('Cofnij').click(); assert.equal(await order(), ola)
+  await btn('Usuń: Single arm DB press').click(); await btn('Cofnij').click(); assert.equal(await order(), ola)
+  // łączenie, wyjmowanie, część treningu, czas powtórzenia i zapis jako plan
+  const item = page.locator('main .it .o', { hasText: 'Single arm DB press' }), boxes = await page.locator('.box').count()
+  await item.click(); await btn('Połącz z poprzednim w superserię').click(); assert.equal(await page.locator('.box').count(), boxes - 1); await item.click(); await btn('Wyjmij z superserii').click(); assert.equal(await page.locator('.box').count(), boxes); await btn('Serie D, pre: 2').waitFor()
+  await item.click(); await btn('main').click(); await btn('Serie A, main: 2').waitFor(); if (await page.locator('.sheet').count()) await btn('Gotowe').click(); assert.equal(await order(), ola)
+  await btn('Czas powtórzenia: MB adductor squeeze').click(); await page.getByLabel('Inna wartość').fill('7'); await btn('OK').click(); assert.equal(await btn('Czas powtórzenia: MB adductor squeeze').innerText(), '7 s')
+  await btn('Zapisz też jako plan').click(); await page.getByLabel('Nazwa planu').waitFor(); await btn('Zamknij').click()
+  await page.getByLabel('Opis').fill('Klatka Oli'); assert.doesNotMatch(await page.locator('main').innerText(), /Wyciskanie/); await btn('Wróć').click(); await page.getByRole('button', { name: /Klatka Oli.*Start$/ }).waitFor(); await btn('Wróć').click()
   await btn('Plany').click(); await page.getByRole('button', { name: /Klatka/ }).click(); assert.equal(await page.locator('main').innerText(), tpl); await btn('Wróć').click()
   await btn('+ Nowy plan').click(); await page.getByLabel('Nazwa planu').fill('Plecy'); await btn('Dalej').click(); await page.getByText('Dodaj pierwsze ćwiczenie').waitFor(); await btn('+ Ćwiczenie').click(); const pickRow = (n) => page.locator('.sheet .list .row').nth(n)
   // kilka ćwiczeń naraz: okno zostaje, a formularz nowego ćwiczenia nie gubi zaznaczenia
