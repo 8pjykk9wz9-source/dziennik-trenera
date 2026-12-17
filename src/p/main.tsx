@@ -63,6 +63,7 @@ function Shortcut() {
         <li>Otwórz ten link w <b>Safari</b>. Jeśli otworzył się w WhatsAppie lub Messengerze, wybierz „Otwórz w Safari”.</li>
         <li>Stuknij <b>Udostępnij</b> (kwadrat ze strzałką w górę).</li>
         <li>Wybierz <b>Do ekranu początkowego</b>, potem <b>Dodaj</b>.</li>
+        <li>Otwórz treningi ikoną. Za pierwszym razem wpisz swój PIN.</li>
       </ol>}
       {(android || !ios) && <ol class="how">
         {!android && <li><b>Android:</b></li>}
@@ -90,14 +91,20 @@ function Rest({ end }: { end: number }) {
   const [, tick] = useReducer((n: number) => n + 1, 0)
   useEffect(() => { const t = setInterval(tick, 500); return () => clearInterval(t) }, [])
   const left = (end - Date.now()) / 1000
-  return left > 0 ? <p class="last mid num" role="timer">Przerwa {mmss(left)}</p> : <p class="last mid">Przerwa skończona. Następna seria</p>
+  return left > 0 ? <p class="last mid num pause" role="timer">Przerwa {mmss(left)}</p> : <p class="last mid">Przerwa skończona. Następna seria</p>
 }
 
 function Workout({ m, ex, rany, back }: { m: W.Mine; ex: Record<string, PEx>; rany: { id: string; text: string }[]; back: () => void }) {
   const lt = letters(m), keys = m.blocks.flatMap((b, i) => b.items.map((_, j) => `${i}.${j}`))
   const goalOf = (k: string) => m.blocks[Number(k.split('.')[0])]!.sets.max
   const left = (k: string) => (m.sets[k]?.length ?? 0) < goalOf(k)
-  const [cur, setCur] = useState<string | null>(() => keys.find(left) ?? null)
+  // Po powrocie do treningu w superserii wracamy do ćwiczenia z najmniejszą liczbą serii, czyli tam, gdzie przerwała się runda.
+  const [cur, setCur] = useState<string | null>(() => {
+    const first = keys.find(left)
+    if (!first) return null
+    const inBlock = keys.filter((x) => x.startsWith(`${first.split('.')[0]}.`) && left(x)), n = (x: string) => m.sets[x]?.length ?? 0
+    return inBlock.reduce((a, x) => (n(x) < n(a) ? x : a), first)
+  })
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [rest, setRest] = useState<number | null>(null), [sure, setSure] = useState<string | null>(null), [ending, setEnding] = useState(false), [err, setErr] = useState('')
   const draftOf = (k: string): Draft => {
@@ -209,8 +216,8 @@ function Finish({ m, ex, rany, back, done }: { m: W.Mine; ex: Record<string, PEx
         {ok === false && <label><span class="lab">Co się działo? Trener to przeczyta</span><textarea rows={3} value={note} onInput={(e) => setNote(e.currentTarget.value)} placeholder="np. zakręciło mi się w głowie" /></label>}
         {err && <p class="err" role="alert">{err}</p>}
         <p class="mut">{missing ? `Odpowiedz jeszcze na pytania o ból (${missing}).` : ok === undefined ? 'Wybierz, jak się czujesz.' : 'Po zakończeniu wyniki trafią do trenera.'}</p>
+        <button class="btn" disabled={ok === undefined || !!missing} onClick={end}>Zakończ i wyślij</button>
       </main>
-      <footer><button class="btn" disabled={ok === undefined || !!missing} onClick={end}>Zakończ i wyślij</button></footer>
     </>
   )
 }
@@ -283,6 +290,7 @@ function Gate({ why, name, again }: { why: 'nowy' | 'pin'; name: string; again: 
     if (e) { setErr(e); setPin(''); setPin2(''); if (/już ustawił/.test(e)) again() } else again()
   }
   const ready = pin.length >= 4 && (why === 'pin' || (yes && pin === pin2))
+  const typed = (set: (v: string) => void) => (v: string) => { set(v); setErr('') }
   return (
     <>
       <header><h1>{name ? `Cześć, ${name}` : 'Twoje treningi'}</h1></header>
@@ -293,19 +301,20 @@ function Gate({ why, name, again }: { why: 'nowy' | 'pin'; name: string; again: 
           <label class="check"><input type="checkbox" checked={yes} onChange={(e) => setYes(e.currentTarget.checked)} />
             <span>Zgadzam się na zapisywanie moich danych o zdrowiu (kontuzje, ból) przez mojego trenera w celu prowadzenia treningów.</span></label>
           <h2>Ustaw PIN</h2>
-          <p class="mut">4 do 6 cyfr. Będzie potrzebny, gdy otworzysz link na innym telefonie albo w innej przeglądarce. Na tym telefonie nie trzeba go wpisywać.</p>
-          <PinInput label="PIN" value={pin} set={setPin} />
-          <PinInput label="Powtórz PIN" value={pin2} set={setPin2} />
+          <p class="mut">4 do 6 cyfr. Zapamiętaj go. Będzie potrzebny, gdy otworzysz link na innym telefonie albo w innej przeglądarce. Na iPhonie wpiszesz go też raz po otwarciu treningów ikoną z ekranu.</p>
+          <PinInput label="PIN" value={pin} set={typed(setPin)} />
+          <PinInput label="Powtórz PIN" value={pin2} set={typed(setPin2)} />
           {pin2.length >= 4 && pin !== pin2 && <p class="err">PIN-y się różnią.</p>}
         </> : <>
           <h2>Wpisz PIN</h2>
-          <p class="mut">Ten link otwarto na nowym telefonie albo w nowej przeglądarce. Wpisz PIN ustawiony przy pierwszym otwarciu. Po 5 błędnych próbach link się zablokuje.</p>
-          <PinInput label="PIN" value={pin} set={setPin} />
+          <p class="mut">{standalone() ? 'Wpisz PIN, żeby otwierać treningi ikoną. Potem nie trzeba będzie.' : 'Ten link otwarto na nowym telefonie albo w nowej przeglądarce. Wpisz PIN ustawiony przy pierwszym otwarciu.'} Po 5 błędnych próbach link się zablokuje.</p>
+          <PinInput label="PIN" value={pin} set={typed(setPin)} />
           <p class="mut">Nie pamiętasz PIN-u? Poproś trenera o nowy link.</p>
         </>}
         {err && <p class="err" role="alert">{err}</p>}
+        {/* Przycisk pod polami, nie przyklejony do dołu: na iPhonie klawiatura zasłoniłaby nim pola. */}
+        <button class="btn" disabled={!ready || busy} onClick={() => void go()}>{busy ? 'Chwila…' : why === 'nowy' ? 'Zgadzam się i zaczynam' : 'Otwórz treningi'}</button>
       </main>
-      <footer><button class="btn" disabled={!ready || busy} onClick={() => void go()}>{busy ? 'Chwila…' : why === 'nowy' ? 'Zgadzam się i zaczynam' : 'Otwórz treningi'}</button></footer>
     </>
   )
 }
@@ -318,7 +327,7 @@ function MyData({ zgoda, gone }: { zgoda?: number; gone: () => void }) {
       <h2>Twoje dane i zgoda</h2>
       {zgoda && <p class="mut">Zgoda udzielona {day(zgoda)}.</p>}
       <Consent />
-      <button class="btn s" onClick={() => (sure ? void out() : setSure(true))}>{sure ? 'Na pewno? Stuknij jeszcze raz' : 'Wycofaj zgodę i wyłącz link'}</button>
+      <button class="btn d" onClick={() => (sure ? void out() : setSure(true))}>{sure ? 'Na pewno? Stuknij jeszcze raz' : 'Wycofaj zgodę i wyłącz link'}</button>
       <p class="mut">Po wycofaniu zgody link przestanie działać, a trener zobaczy, że zgoda została wycofana. Wyniki znikną z tego telefonu. Te, które trener już dostał, zostają u niego, dopóki nie poprosisz o ich usunięcie.</p>
       {err && <p class="err" role="alert">{err}</p>}
     </section>

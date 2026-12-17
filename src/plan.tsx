@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks'
 import { hue } from './cats'
 import { Grip, type Slot } from './drag'
 import { ExerciseList, openForm, openMany } from './exercises'
-import { addToPlan, dropItem, editBlock, editItem, fmtSets, fmtWeight, history, joinPrev, lastSets, letters, moveBlock, moveItem, newPlan, newTemplate, nextLoad, nf, norm, range, removeItem, setSection, side, splitItem, stale, startSession, templates, unitOf, usedWeights } from './logic'
+import { addToPlan, dropItem, editBlock, editItem, fmtSets, fmtWeight, history, joinPrev, lastSets, letters, moveBlock, moveItem, newPlan, newTemplate, loadHint, nextLoad, nf, painAt, painText, norm, range, removeItem, setSection, side, splitItem, stale, startSession, templates, unitOf, usedWeights } from './logic'
 import { Pick } from './pick'
 import { Icon, TipsButton, TipsCard, type Tip } from './tips'
 import type { Exercise, Plan, PlanItem, Range, Session, SetRec } from './types'
@@ -199,7 +199,12 @@ function Ups({ id, client }: { id: string; client: string }) {
     return up && e ? [{ i, j, e, up }] : []
   }))
   const list = ups(plan(id))
-  if (!list.length) return null
+  // Tylko tam, gdzie podpowiedź by była, gdyby nie ból.
+  const hurt = [...new Map(plan(id).blocks.flatMap((b) => b.items).map((t) => [t.exId, t])).values()].flatMap((t) => {
+    const e = ui.store.data.exercises[t.exId], p = e && loadHint(ui.store.data, client, t, e) ? painAt(ui.store.data, client, t.exId, e) : null
+    return p && e ? [{ e, p }] : []
+  })
+  if (!list.length && !hurt.length) return null
   const all = () => {
     const before = plan(id), now = ups(before)
     put(now.reduce((q, x) => editItem(q, x.i, x.j, { load: { min: x.up.to, max: x.up.to } }), before))
@@ -207,8 +212,9 @@ function Ups({ id, client }: { id: string; client: string }) {
   }
   return (
     <section class="stk">
-      <h2>Czas dołożyć</h2>
-      <p class="mut">Ostatnio we wszystkich seriach górna granica celu. Przy ćwiczeniu stuknij ↑, żeby przyjąć jedną podpowiedź.</p>
+      <h2>{list.length ? 'Czas dołożyć' : 'Ból przy ćwiczeniach'}</h2>
+      {!!list.length && <p class="mut">Ostatnio we wszystkich seriach górna granica celu. Przy ćwiczeniu stuknij ↑, żeby przyjąć jedną podpowiedź.</p>}
+      {hurt.map((x) => <p class="mut hurt" key={x.e.id}><b>{x.e.name}</b>: bez podpowiedzi, ostatnio bolało ({x.p.text}: {painText(x.p)})</p>)}
       {list.map((x) => <p class="mut" key={`${x.i}.${x.j}`}><b>{x.e.name}</b>: {fmtWeight(nf(x.up.from), x.e)} → {fmtWeight(nf(x.up.to), x.e)}</p>)}
       {list.length > 1 && <button class="btn s" onClick={all}>Przyjmij wszystkie ({list.length})</button>}
     </section>

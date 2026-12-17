@@ -491,17 +491,34 @@ export function fromClient(data: Data, raw: ClientResult, now: number): Session 
 export const unseen = (data: Data, now = Date.now()) => alive(data.sessions).filter((s) => s.from === 'client' && s.endedAt > now - 14 * 86400000 && !s.seen && data.clients[s.clientId] && !data.clients[s.clientId]!.deleted).sort((a, b) => b.startedAt - a.startedAt)
 
 /** Ostatnie wykonanie ćwiczenia przez tę osobę, razem z celem, jaki wtedy był. */
-function lastItem(data: Data, clientId: string, exId: string, ex: ExConfig): { t: SessionItem; b: Block<SessionItem>; twice: boolean } | null {
+function lastItem(data: Data, clientId: string, exId: string, ex: ExConfig): { s: Session; t: SessionItem; b: Block<SessionItem>; twice: boolean } | null {
   const past = alive(data.sessions).filter((s) => s.clientId === clientId && s.endedAt).sort((a, b) => b.startedAt - a.startedAt)
   for (const s of past) for (const b of s.blocks) for (const t of b.items) {
     if (t.exId === exId && t.sets.length && t.ex.measure === ex.measure && t.ex.weight === ex.weight && t.ex.unit === ex.unit)
-      return { t, b, twice: s.blocks.flatMap((x) => x.items).filter((x) => x.exId === exId).length > 1 }
+      return { s, t, b, twice: s.blocks.flatMap((x) => x.items).filter((x) => x.exId === exId).length > 1 }
+  }
+  return null
+}
+/** Ból zgłoszony przy tym ćwiczeniu od ostatniego razu, gdy było robione (albo ból bez wskazanego ćwiczenia w tamtym treningu).
+ *  Wtedy nie podpowiadamy większego ciężaru: decyzja należy do trenera. */
+export function painAt(data: Data, clientId: string, exId: string, ex: ExConfig): Pain | null {
+  const lastDone = lastItem(data, clientId, exId, ex)?.s
+  if (!lastDone) return null
+  const past = alive(data.sessions).filter((s) => s.clientId === clientId && s.endedAt).sort((a, b) => b.startedAt - a.startedAt)
+  for (const s of past) {
+    const p = s.check?.pains?.find((x) => x.pain && (x.exId === exId || (s === lastDone && !x.exId)))
+    if (p) return p
+    if (s === lastDone) break
   }
   return null
 }
 /** Podpowiedź progresji: ostatnio każda seria dobiła do górnej granicy celu przy tym samym ciężarze, więc ciężar o krok wyżej.
  *  Tylko podpowiedź: trener ją przyjmuje albo nie. Null, gdy nie ma czego podpowiedzieć albo plan już ma ten ciężar. */
 export function nextLoad(data: Data, clientId: string, t: PlanItem, e: ExConfig): { from: number; to: number; amount: number } | null {
+  return painAt(data, clientId, t.exId, e) ? null : loadHint(data, clientId, t, e)
+}
+/** Podpowiedź bez sprawdzania bólu: do pokazania trenerowi, którą podpowiedź wstrzymał ból. */
+export function loadHint(data: Data, clientId: string, t: PlanItem, e: ExConfig): { from: number; to: number; amount: number } | null {
   if (!clientId || e.weight === 'none' || !e.step) return null
   const found = lastItem(data, clientId, t.exId, e)
   // To samo ćwiczenie dwa razy (np. rozgrzewka i seria główna): nie wiadomo, które porównać.

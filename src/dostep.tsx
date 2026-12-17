@@ -22,8 +22,9 @@ export function Access({ id }: { id: string }) {
           {st?.wycofana ? <p class="err">Zgoda wycofana {when(st.wycofana)}. Link nie działa. Jeśli podopieczny o to poprosi, usuń jego dane o zdrowiu.</p>
             : st?.zablokowany ? <p class="err">Link zablokowany po 5 błędnych PIN-ach. Daj nowy link.</p>
             : <p class="mut">Link działa od {when(c.link!.at)}. {st?.zgoda ? `Zgoda na dane o zdrowiu od ${when(st.zgoda)}, PIN ustawiony.` : st ? 'Podopieczny jeszcze nie otworzył linku i nie wyraził zgody.' : ''} Podopieczny widzi tylko treningi, które mu wyślesz.</p>}
-          <div class="two"><button class="btn s" onClick={() => send(linkUrl(k))}>Wyślij link</button>
-            <button class="btn s" onClick={() => open(linkUrl(k), '_blank')}>Podgląd</button></div>
+          {/* Martwego linku nie wysyłamy: po wycofaniu zgody albo blokadzie zostaje tylko nowy link. */}
+          {!st?.wycofana && !st?.zablokowany && <div class="two"><button class="btn s" onClick={() => send(linkUrl(k))}>Wyślij link</button>
+            <button class="btn s" onClick={() => open(linkUrl(k), '_blank')}>Podgląd</button></div>}
           {st?.zgoda && !st.wycofana && !st.zablokowany && <p class="mut">Jeśli podopieczny zobaczy, że PIN jest już ustawiony, a sam go nie ustawiał, ktoś inny otworzył link: daj nowy link.</p>}
           {(st?.wycofana || st?.zablokowany) && <button class="btn s" disabled={busy} onClick={() => run(() => giveLink(id))}>Daj nowy link</button>}
           <Danger label="Odbierz dostęp" onConfirm={() => run(() => takeLink(id))} />

@@ -5,7 +5,7 @@ import { Account, cloudText, CloudStatus, startSync } from './account'
 import { hue } from './cats'
 import { ExerciseList, openForm } from './exercises'
 import { ClientProgress, Overview, Side, Summary } from './desk'
-import { alive, fmtGoal, history, letters, sessionText, setCount, uid, unseen, whyText } from './logic'
+import { alive, fmtGoal, history, letters, painText, sessionText, setCount, uid, unseen, whyText } from './logic'
 import { AfterCard, Injuries, useKept } from './injury'
 import { Access } from './dostep'
 import { NewPlanSheet, PlanView, start, Templates, TemplateSheet } from './plan'
@@ -72,7 +72,8 @@ function NewFromClients() {
       {list.map((s) => { const c = ui.store.data.clients[s.clientId]!, bad = s.check?.ok === false; return (
         <button class="row" key={s.id} onClick={() => ui.go({ v: 'sess', id: s.id })}>
           <Avatar name={c.name} h={c.hue} />
-          <span><b>{c.name}: {s.title || s.name}</b><small>{when(s.startedAt)} · serie: {setCount(s)} · {bad ? `Coś było nie tak${s.check?.note ? `: „${s.check.note}”` : ''}` : s.check?.ok ? 'Wszystko OK' : 'bez odpowiedzi o samopoczucie'}</small></span>
+          <span><b>{c.name}: {s.title || s.name}</b><small>{when(s.startedAt)} · serie: {setCount(s)} · {bad ? `Coś było nie tak${s.check?.note ? `: „${s.check.note}”` : ''}` : s.check?.ok ? 'Wszystko OK' : 'bez odpowiedzi o samopoczucie'}</small>
+            {s.check?.pains?.map((p) => <small key={p.injury} class={p.pain ? 'hurt' : undefined}>{p.text}: {painText(p)}</small>)}</span>
           <span class="go">›</span>
         </button>) })}
     </section>
@@ -85,7 +86,7 @@ const daysAgo = (t: number) => Math.floor((Date.now() - t) / 86400000)
 function BackupNudge() {
   const t = lastFileBackup()
   if (!alive(ui.store.data.sessions).length || (t && daysAgo(t) < 14)) return null
-  return <button class="btn s" onClick={() => ui.open(() => <BackupSheet />)}>{t ? `Ostatnia kopia do pliku ${daysAgo(t)} dni temu. Zapisz nową` : 'Zapisz kopię danych do pliku'}</button>
+  return <button class="btn s" onClick={() => ui.open(() => <BackupSheet />)}>{t ? `Ostatnia kopia do pliku ${daysAgo(t)} dni temu. Zapisz nową` : 'Nie masz jeszcze kopii danych w pliku. Zapisz ją'}</button>
 }
 
 function ClientSheet() {

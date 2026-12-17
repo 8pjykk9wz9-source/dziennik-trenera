@@ -325,6 +325,27 @@ describe('podpowiedź progresji: ostrożnie', () => {
     d.sessions.s = sess([{ section: 'pre', sets: { min: 2, max: 2 }, rest: 90, items: [it_(2, 'x')] }, { section: 'main', sets: { min: 2, max: 2 }, rest: 90, items: [it_(2, 'y')] }]) as never
     expect(nextLoad(d, 'k', item, e)).toBeNull()
   })
+  it('bez podpowiedzi, gdy przy ćwiczeniu bolało', async () => {
+    const { nextLoad, painAt } = await import('../src/logic')
+    const { data, ex } = await import('./fixtures')
+    const d = data(), e = ex('a')
+    const items = (exId: string) => ({ id: exId, exId, ex: e, amount: { min: 8, max: 12 }, load: null, note: '', sets: [1, 2].map((n) => ({ id: `${exId}${n}`, amount: 12, weight: 70, at: 1, by: 't' })) })
+    const sess = (id: string, at: number, exIds: string[], pains: object[]) => ({ id, updatedAt: 1, clientId: 'k', planId: 'p', name: '#1', title: '', startedAt: at, endedAt: at + 1, cur: null, rest: null, watch: null,
+      check: { at, pains }, blocks: [{ section: 'main', sets: { min: 2, max: 2 }, rest: 90, items: exIds.map(items) }] })
+    const item = { exId: 'a', amount: { min: 8, max: 12 }, load: null, note: '' }
+    const knee = { injury: 'r', text: 'Kolano', pain: true, level: 6 }
+    d.sessions.s = sess('s', 1, ['a', 'b'], [{ ...knee, exId: 'a' }]) as never
+    expect(nextLoad(d, 'k', item, e)).toBeNull()
+    expect(painAt(d, 'k', 'a', e)?.text).toBe('Kolano')
+    expect(painAt(d, 'k', 'zz', e)).toBeNull() // nigdy nierobione: bez starego bólu
+    expect(nextLoad(d, 'k', { ...item, exId: 'b' }, e)?.to).toBe(72.5) // ból wskazany przy innym ćwiczeniu
+    d.sessions.s = sess('s', 1, ['a'], [knee]) as never // ból bez wskazanego ćwiczenia w tamtym treningu
+    expect(nextLoad(d, 'k', item, e)).toBeNull()
+    d.sessions.s = sess('s', 1, ['a'], [{ ...knee, pain: false }]) as never
+    expect(nextLoad(d, 'k', item, e)?.to).toBe(72.5)
+    d.sessions.t = sess('t', 5, ['b'], [{ ...knee, exId: 'a' }]) as never // później bolało przy tym ćwiczeniu, choć go nie zrobiono
+    expect(nextLoad(d, 'k', item, e)).toBeNull()
+  })
   it('obejrzany trening zostaje obejrzany po synchronizacji, nowsza wersja od podopiecznego znów jest nowa', async () => {
     const { mergeSessions } = await import('../src/sync')
     const base = { id: 's', updatedAt: 1, clientId: 'k', planId: 'p', name: '#1', title: '', startedAt: 1, endedAt: 2, cur: null, rest: null, watch: null, blocks: [], from: 'client' as const, clientV: 'a' }

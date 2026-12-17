@@ -121,7 +121,7 @@ try {
   await shot(page, '15a-wskazowki'); await page.locator('.tipc', { hasText: 'Przeciągnij za kropki' }).waitFor(); await btn('Rozumiem').click(); assert.equal(await page.locator('.tipc').count(), 0)
   await btn('Jak to działa').click(); await page.getByRole('dialog', { name: 'Jak to działa' }).getByText('Zmiany zapisują się same').waitFor(); await shot(page, '15c-jak-to-dziala'); await btn('Gotowe').click(); await shot(page, '15-plan')
   const full = await page.evaluate(() => { const m = document.querySelector('main').getBoundingClientRect(); return [...document.querySelectorAll('main .it')].filter((x) => { const r = x.getBoundingClientRect(); return r.top >= m.top && r.bottom <= m.bottom }).length })
-  console.log(`Całe ćwiczenia na ekranie: ${full}`); assert.ok(full >= 4, `widać tylko ${full}`)
+  console.log(`Całe ćwiczenia na ekranie: ${full}`); assert.ok(full >= 3, `widać tylko ${full}`) // podpowiedź ↑ zajmuje osobny wiersz na wąskim telefonie
   // najwęższy telefon: nic nie wystaje, a każde pole ma co najmniej 44 px
   const tidy = () => page.evaluate(() => ({ wide: [document.documentElement, ...document.querySelectorAll('main, .box, .box button')].filter((x) => x.scrollWidth > x.clientWidth + 1).length, small: [...document.querySelectorAll('header button, main button, main input, footer button')].filter((x) => { const r = x.getBoundingClientRect(); return r.width < 43.9 || r.height < 43.9 }).map((x) => x.getAttribute('aria-label') ?? x.innerText) }))
   const size = page.viewportSize(); assert.deepEqual(await tidy(), { wide: 0, small: [] }); await page.setViewportSize({ width: 320, height: 568 }); assert.deepEqual(await tidy(), { wide: 0, small: [] }); await shot(page, '15d-320'); await page.setViewportSize(size)

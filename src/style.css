@@ -145,3 +145,10 @@ td{padding:8px 12px;border-bottom:1px solid var(--pl2);height:64px}td small{disp
 .pod label.check{display:flex;gap:12px;align-items:flex-start;font-weight:560}.pod label.check input{width:24px;height:24px;flex:none;margin-top:2px}
 .pod input.pin{font-size:28px;letter-spacing:.3em;text-align:center}
 .pod .card.col{flex-direction:column;align-items:stretch}
+/* Przerwa przyklejona u góry listy: widać ją, nawet gdy podopieczny przewinął do dalszych ćwiczeń. */
+.pod .pause{position:sticky;top:0;z-index:2;background:var(--ink);color:var(--bg)}
+.pod .card .chips .chip:not([aria-pressed=true]){background:var(--pl2)}
+.row small.hurt{color:var(--red);font-weight:560}
+.mut.hurt{color:var(--red)}
+.pod .card li b{display:inline}
+.pod .card .btn.s,.pod .card .btn.d{background:var(--pl2)}

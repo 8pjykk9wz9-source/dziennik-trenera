@@ -1,13 +1,17 @@
 // Osobisty link podopiecznego w silniku Safari: node test/e2e-podopieczny.mjs <plik z danymi> [folder na zrzuty]
 import { execSync, spawn } from 'node:child_process'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { devices, webkit } from 'playwright'
 import { cloud, PASS } from './chmura.mjs'
 const SHIFT = Number(process.env.PORT_SHIFT ?? 0), PORT = 4297 + SHIFT, URL0 = `http://localhost:${PORT}`
-const [file, shots] = process.argv.slice(2), out = mkdtempSync(join(tmpdir(), 'dziennik-www-'))
+const [src, shots] = process.argv.slice(2), out = mkdtempSync(join(tmpdir(), 'dziennik-www-'))
+// bez dawnych odpowiedzi o bólu: inaczej zasada „bolało, więc bez podpowiedzi” wstrzyma wszystkie podpowiedzi progresji
+const start = JSON.parse(readFileSync(src, 'utf8')), file = join(out + '-dane.json')
+for (const x of start.sessions ?? []) if (x.check) delete x.check.pains
+writeFileSync(file, JSON.stringify(start))
 const c = await cloud(4298 + SHIFT), mail = 'trener@example.test'
 execSync(`npx vite build --outDir "${out}" --emptyOutDir`, { env: { ...process.env, VITE_CLOUD_URL: c.url, VITE_CLOUD_KEY: 'klucz' }, stdio: 'ignore' })
 const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort', '--outDir', out], { stdio: 'ignore', detached: true })
@@ -120,7 +124,7 @@ try {
   // podopieczny wycofuje zgodę
   await p.btn('Twoje dane i zgoda').click(); await p.btn('Wycofaj zgodę i wyłącz link').click(); await p.btn(/Na pewno/).click()
   await p.page.getByRole('heading', { name: 'Zgoda wycofana' }).waitFor()
-  await t.btn('Wróć').click(); await t.page.locator('.row:has(.av)', { hasText: 'Ania' }).click(); await t.page.getByText(/^Zgoda wycofana/).waitFor(); await t.shot('p13-wycofana')
+  await t.btn('Wróć').click(); await t.page.locator('.row:has(.av)', { hasText: 'Ania' }).click(); await t.page.getByText(/^Zgoda wycofana/).waitFor(); await t.shot('p13-wycofana'); assert.equal(await t.btn("Wyślij link").count(), 0)
   // odebranie dostępu
   await t.btn('Odbierz dostęp').click(); await t.page.getByRole('button', { name: /Na pewno/ }).click(); await t.btn('Daj dostęp przez link').waitFor()
   await p.page.reload(); await p.page.getByText('Ten link już nie działa').waitFor(); await p.shot('p5-odebrany')
