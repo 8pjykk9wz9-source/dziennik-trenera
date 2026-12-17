@@ -9,7 +9,10 @@ export const range = (r: Range) => (r.min === r.max ? nf(r.min) : `${nf(r.min)}�
 
 export const configOf = (e: ExConfig): ExConfig => ({
   name: e.name, cat: e.cat, measure: e.measure, weight: e.weight, unit: e.unit, step: e.step, perSide: e.perSide, rir: e.rir, timer: e.timer,
+  ...(e.shown?.trim() && { shown: e.shown.trim() }), ...(e.how?.trim() && { how: e.how.trim() }),
 })
+/** Nazwa, którą widzi podopieczny. */
+export const shownName = (e: ExConfig) => e.shown?.trim() || e.name
 
 /* ---- opis wyników ---- */
 export const unitOf = (e: ExConfig) => (e.measure === 'time' ? 's' : e.measure === 'distance' ? 'm' : 'pow.')
@@ -402,6 +405,6 @@ export function summaryText(data: Data, clientId: string, since: number, now: nu
 export function findExercises(data: Data, q: string, cat = ''): Exercise[] {
   const words = norm(q).split(/\s+/).filter(Boolean)
   return alive(data.exercises)
-    .filter((e) => (!cat || e.cat === cat) && words.every((w) => norm([e.name, ...e.aliases].join(' ')).includes(w)))
+    .filter((e) => (!cat || e.cat === cat) && words.every((w) => norm([e.name, e.shown ?? '', ...e.aliases].join(' ')).includes(w)))
     .sort((a, b) => a.name.localeCompare(b.name, 'pl'))
 }

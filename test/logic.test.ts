@@ -239,3 +239,13 @@ describe('układanie treningu', () => {
     expect(stale(d, 'k', 20 * day, [])).toEqual([]); expect(stale(d, 'k', 30 * day, ['a']).map((x) => [x.e.id, x.days])).toEqual([['b', 30]]); expect(stale(d, 'inny', 30 * day, [])).toEqual([])
   })
 })
+
+describe('nazwa dla podopiecznego', () => {
+  it('trafia do kopii w treningu, a puste pola nie', async () => {
+    const { configOf, shownName } = await import('../src/logic')
+    const base = { name: 'Seated DB press', cat: 'vpush', measure: 'reps' as const, weight: 'perHand' as const, unit: 'kg' as const, step: 1, perSide: false, rir: false }
+    expect(configOf({ ...base, shown: ' Wyciskanie hantli siedząc ', how: 'Plecy oparte' })).toMatchObject({ shown: 'Wyciskanie hantli siedząc', how: 'Plecy oparte' })
+    expect('shown' in configOf({ ...base, shown: '  ' })).toBe(false)
+    expect(shownName(base)).toBe('Seated DB press')
+  })
+})

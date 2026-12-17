@@ -9,6 +9,8 @@ export interface ExConfig {
   unit: 'kg' | 'lbs'; step: number; perSide: boolean; rir: boolean
   /** Brak wartości znaczy „ze stoperem”. Dotyczy tylko ćwiczeń na czas. */
   timer?: boolean
+  /** Nazwa i opis, które widzi podopieczny. Bez nazwy widzi nazwę trenera. */
+  shown?: string; how?: string
 }
 /** cat: klucz partii startowej albo własna nazwa. wasCats: partie, których nazwę trener zmienił. */
 export interface Exercise extends Doc, ExConfig { aliases: string[]; wasCats?: string[] }
