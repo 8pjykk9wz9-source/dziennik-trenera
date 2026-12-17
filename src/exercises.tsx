@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import { useState } from 'preact/hooks'
 import { catList, catName, hue, moveCat, toCat } from './cats'
 import { findExercises, hasTimer, norm, uid, unitOf } from './logic'
@@ -17,7 +18,7 @@ export const describe = (e: ExConfig) =>
   [e.weight === 'none' ? '' : `${e.weight === 'added' ? '+' : ''}${e.unit}${e.weight === 'perHand' ? ' na rękę' : ''}`, e.measure === 'repsTime' ? 'pow. × s' : unitOf(e)]
     .filter(Boolean).join(' × ') + (e.perSide ? ', na stronę' : '')
 
-export function ExerciseForm({ start, isNew, onSave }: { start: Exercise; isNew: boolean; onSave: (e: Exercise) => void }) {
+export function ExerciseForm({ start, isNew, onSave, onClose }: { start: Exercise; isNew: boolean; onSave: (e: Exercise) => void; onClose?: () => void }) {
   const [e, set] = useState(start)
   const [aliases, setAliases] = useState(start.aliases.join(', '))
   const [more, setMore] = useState(!isNew)
@@ -34,7 +35,7 @@ export function ExerciseForm({ start, isNew, onSave }: { start: Exercise; isNew:
     ui.store.put('exercises', doc); onSave(doc)
   }
   return (
-    <Sheet title={isNew ? 'Nowe ćwiczenie' : 'Ustawienia ćwiczenia'}>
+    <Sheet title={isNew ? 'Nowe ćwiczenie' : 'Ustawienia ćwiczenia'} onClose={onClose}>
       <label><span class="lab">Nazwa</span><input value={e.name} onInput={(x) => up({ name: x.currentTarget.value })} /></label>
       {isNew && !more && <div><span class="lab">Typ</span>
         <Chips options={PRESETS.map((p, i) => [i, p[0]])} value={PRESETS.findIndex((p) => p[1] === e.measure && p[2] === e.weight)}
@@ -85,28 +86,46 @@ function CatSheet({ cat, done }: { cat: string; done: (to: string) => void }) {
     </Sheet>
   )
 }
-export function ExerciseList({ onPick, onNew, extra, manage }: { manage?: boolean; onPick: (e: Exercise) => void; onNew: (e: Exercise) => void; extra?: (e: Exercise) => string }) {
+export function ExerciseList({ onPick, onNew, extra, manage, chosen }: { chosen?: Exercise[]; manage?: boolean; onPick: (e: Exercise) => void; onNew: (e: Exercise) => void; extra?: (e: Exercise) => string }) {
   const [q, setQ] = useState(''), [cat, setCat] = useState('')
   const list = findExercises(ui.store.data, q, cat)
   return (
     <>
-      <input type="search" placeholder="Szukaj lub wpisz nowe" aria-label="Szukaj ćwiczenia" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
+      <input type="search" placeholder="Szukaj lub wpisz nowe" aria-label="Szukaj ćwiczenia" value={q} onFocus={(e) => e.currentTarget.select()} onInput={(e) => setQ(e.currentTarget.value)} />
       <div class="chips">
         <button class="chip" aria-pressed={!cat} onClick={() => setCat('')}>Wszystkie</button>
         {catList(all()).map((k) => <button class="chip" key={k} aria-pressed={cat === k} onClick={() => setCat(k)}><span class="dot c" style={H(hue(k))} />{catName(k)}</button>)}
       </div>
       {manage && cat && all().some((e) => !e.deleted && e.cat === cat) && <button class="btn s" onClick={() => ui.open(() => <CatSheet cat={cat} done={setCat} />)}>Zmień nazwę partii „{catName(cat)}”</button>}
       <div class="stk list">
-        {list.map((e) => (
-          <button class="row sm" key={e.id} onClick={() => onPick(e)}>
-            <span class="dot c" style={H(hue(e.cat))} /><span><b>{e.name}</b><small>{catName(e.cat)} · {extra?.(e) || describe(e)}</small></span>
-          </button>
-        ))}
+        {list.map((e) => { const at = chosen?.findIndex((x) => x.id === e.id) ?? -1; return (
+          <button class="row sm" key={e.id} aria-pressed={chosen && at >= 0} onClick={() => onPick(e)}>
+            <span class="dot c" style={H(hue(e.cat))} /><span><b>{e.name}</b><small>{catName(e.cat)} · {extra?.(e) || describe(e)}</small></span>{at >= 0 && <span class="nr num">{at + 1}</span>}
+          </button>) })}
         {!list.length && <p class="mut">Nie ma takiego ćwiczenia.</p>}
         <button class="btn s" onClick={() => onNew(blank(q.trim(), cat || 'hpush'))}>+ Nowe{q.trim() ? `: ${q.trim()}` : ' ćwiczenie'}</button>
       </div>
     </>
   )
 }
-export const openForm = (e: Exercise, isNew: boolean, done: (e: Exercise) => void) =>
-  ui.open(() => <ExerciseForm key={e.id} start={e} isNew={isNew} onSave={done} />)
+export const openForm = (e: Exercise, isNew: boolean, done: (e: Exercise) => void, onClose?: () => void) =>
+  ui.open(() => <ExerciseForm key={e.id} start={e} isNew={isNew} onSave={done} onClose={onClose} />)
+
+/** Wybór kilku ćwiczeń naraz. Okno zamyka dopiero zatwierdzenie, a kolejność zaznaczania to kolejność w treningu. */
+export function openMany({ onAdd, extra, head }: { onAdd: (list: Exercise[]) => void; extra: (e: Exercise) => string; head?: () => ComponentChildren }) {
+  let chosen: Exercise[] = []
+  const toggle = (e: Exercise) => {
+    chosen = chosen.some((x) => x.id === e.id) ? chosen.filter((x) => x.id !== e.id) : [...chosen, e]
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur() // klawiatura zasłania przycisk
+    ui.notify()
+  }
+  const show = () => ui.open(() => (
+    <Sheet title="Dodaj ćwiczenia" hold={!!chosen.length} foot={!!chosen.length && <>
+      <p class="mut">{chosen.map((e) => e.name).join(', ')}</p>
+      <button class="btn" onClick={() => { ui.close(); onAdd(chosen) }}>Dodaj wybrane: {chosen.length}</button></>}>
+      {head?.()}
+      <ExerciseList chosen={chosen} onPick={toggle} extra={extra} onNew={(n) => openForm(n, true, (e) => { chosen = [...chosen, e]; show() }, show)} />
+    </Sheet>
+  ))
+  show()
+}

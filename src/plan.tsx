@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks'
 import { hue } from './cats'
 import { Grip, type Slot } from './drag'
-import { ExerciseList, openForm } from './exercises'
+import { ExerciseList, openForm, openMany } from './exercises'
 import { addToPlan, dropItem, editBlock, editItem, fmtSets, fmtWeight, history, joinPrev, lastSets, letters, moveBlock, moveItem, newPlan, newTemplate, nf, norm, range, removeItem, setSection, side, splitItem, stale, startSession, templates, unitOf, usedWeights } from './logic'
 import { Pick } from './pick'
 import type { Exercise, Plan, PlanItem, Session } from './types'
@@ -69,8 +69,7 @@ export function PlanView({ id }: { id: string }) {
   const p = plan(id), client = p.clientId ?? '', lt = letters(p), n = p.blocks.length
   const leave = () => ui.go(client ? { v: 'client', id: client } : { v: 'plans' })
   const back = () => { if (!plan(id).blocks.length) ui.store.remove('plans', id); leave() }
-  const add = (e: Exercise) => { put(addToPlan(plan(id), e)); ui.close() }
-  const openAdd = () => ui.open(() => <Sheet title="Dodaj ćwiczenie"><ExerciseList onPick={add} onNew={(e) => openForm(e, true, add)} extra={(e) => fmtSets(lastSets(ui.store.data, client, e.id, e), e)} /></Sheet>)
+  const openAdd = () => openMany({ onAdd: (list) => change(list.reduce(addToPlan, plan(id)), `Dodano ćwiczenia: ${list.length}`), extra: (e) => fmtSets(lastSets(ui.store.data, client, e.id, e), e) })
   const change = (next: Plan, text: string) => {
     const before = plan(id)
     if (JSON.stringify(next.blocks) === JSON.stringify(before.blocks)) return

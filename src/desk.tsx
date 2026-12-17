@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks'
 import { catName, hue } from './cats'
-import { alive, fmtSets, history, progress, side, type ExProgress, type Trend } from './logic'
+import { alive, fmtSets, history, progress, side, summaryText, TRENDS, type ExProgress, type Trend } from './logic'
 import { Avatar, Chips, H, Sheet, ui, when } from './ui'
 
 const DAY = 86400000
@@ -8,9 +8,6 @@ const PERIODS: [number, string][] = [[30, '30 dni'], [90, '90 dni'], [0, 'Wszyst
 /** Okres jest wspólny dla listy i podopiecznego. */
 let period = 90
 const since = (days: number) => (days ? Date.now() - days * DAY : 0)
-const TRENDS: Record<Trend, [string, string]> = {
-  up: ['↑', 'Progres'], same: ['=', 'Bez zmian'], down: ['↓', 'Słabiej'], mixed: ['≈', 'Inny zakres'], new: ['·', 'Za mało danych'],
-}
 const Period = ({ value, set }: { value: number; set: (n: number) => void }) => <Chips options={PERIODS} value={value} onPick={(n) => { period = n; set(n) }} />
 const Badge = ({ t, n }: { t: Trend; n?: number }) => <span class={`tr ${n === 0 ? 'zero' : t}`}><i aria-hidden="true">{TRENDS[t][0]}</i> {n === undefined ? TRENDS[t][1] : <><span class="num">{n}</span><span class="sr"> {TRENDS[t][1]}</span></>}</span>
 const count = (p: ExProgress[], t: Trend) => p.filter((x) => x.trend === t).length
@@ -98,5 +95,22 @@ function Results({ x, name }: { x: ExProgress; name: string }) {
       <div class="stk">{[...x.results].reverse().map((r) => (
         <button class="row sm" key={r.sid} onClick={() => ui.go({ v: 'sess', id: r.sid })}><span class="num res"><b>{fmtSets(r.sets, r.ex)}{side(r.ex)}</b><small>{when(r.at, r.approx)}</small></span><span class="go">›</span></button>))}</div>
     </Sheet>
+  )
+}
+
+/** Jedna strona zwykłego tekstu, którą agent AI przeczyta bez klikania. */
+export function Summary({ id }: { id: string }) {
+  const [days, setDays] = useState(0), text = summaryText(ui.store.data, id, since(days), Date.now())
+  const copy = async () => { try { await navigator.clipboard.writeText(text); ui.say('Skopiowano podsumowanie') } catch { ui.say('Nie udało się skopiować') } }
+  return (
+    <>
+      <header><button class="ic" onClick={() => ui.go({ v: 'client', id })} aria-label="Wróć">‹</button><h1 class="mid">Podsumowanie dla AI</h1></header>
+      <main>
+        <p>{ui.store.data.clients[id]!.name}. Nie dodajemy imienia, telefonu ani e-maila, ale sprawdź, czy ktoś nie wpisał ich w tytule, celu lub uwagach. Tekst zawiera też uwagi o bólu i kontuzjach, więc wklejaj go tylko tam, gdzie ta osoba się na to zgodziła.</p>
+        <Chips options={PERIODS} value={days} onPick={setDays} />
+        <button class="btn" onClick={copy}>Kopiuj tekst</button>
+        <article aria-label="Treść podsumowania"><pre class="note">{text}</pre></article>
+      </main>
+    </>
   )
 }

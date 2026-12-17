@@ -1,3 +1,4 @@
+import { catName } from './cats'
 import type { Block, Data, Doc, ExConfig, Exercise, Plan, PlanItem, Range, Session, SessionItem, SetRec } from './types'
 
 export const uid = () => crypto.randomUUID()
@@ -175,6 +176,11 @@ export function addExercise(s: Session, e: Exercise, superset: boolean): Session
     : [...s.blocks, { section: 'main', sets: { min: 3, max: 3 }, rest: 120, items: [item] }]
   return { ...s, blocks, cur: at ? s.cur : item.id }
 }
+/** Kilka ćwiczeń naraz. Bieżące zostaje pierwsze z dodanych. */
+export function addExercises(s: Session, list: Exercise[], superset: boolean): Session {
+  const next = list.reduce((a, e) => addExercise(a, e, superset), s), first = next.blocks[s.blocks.length]
+  return first ? { ...next, cur: first.items[0]!.id } : next
+}
 export const finish = (s: Session, now: number): Session => ({
   ...s, endedAt: now, cur: null, rest: null, watch: null,
   blocks: s.blocks.map((b) => ({ ...b, items: b.items.filter((t) => t.sets.length) })).filter((b) => b.items.length),
@@ -321,19 +327,43 @@ export function letters(s: { blocks: { section: string }[] }): string[] {
   return s.blocks.map((b) => String.fromCharCode(65 + (n[b.section] = (n[b.section] ?? -1) + 1) % 26))
 }
 /** Trening jako tekst, w układzie podobnym do notatek trenera. */
-export function sessionText(s: Session): string {
+export function sessionText(s: Session, full = false): string {
   const lt = letters(s), out = [`${s.name} ${s.title}`.trim(), s.approx ? `ok. ${new Date(s.startedAt).toLocaleDateString('pl-PL')}, z notatek` : `${new Date(s.startedAt).toLocaleDateString('pl-PL')} · ${Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000))} min`]
   s.blocks.forEach((b, i) => {
     out.push('')
     if (b.section && b.section !== s.blocks[i - 1]?.section) out.push(b.section, '')
     b.items.forEach((t, j) => {
       const rir = t.sets.some((x) => x.rir !== undefined) ? ` (RIR ${t.sets.map((x) => x.rir ?? '–').join(', ')})` : ''
-      out.push(`${lt[i]}${j + 1} ${t.ex.name}: ${t.sets.length ? `${fmtSets(t.sets, t.ex)}${t.ex.perSide ? ' na stronę' : ''}` : 'bez wyniku'}${rir}`)
+      out.push(`${lt[i]}${j + 1} ${t.ex.name}: ${t.sets.length ? `${fmtSets(t.sets, t.ex)}${t.ex.perSide ? ' na stronę' : ''}` : `bez wyniku${full && (t.amount || t.load) ? `, cel ${fmtGoal(t, t.ex)}` : ''}`}${rir}`)
+      if (full && t.note.trim()) out.push(`   z planu: ${t.note.trim()}`)
       if (whyText(t)) out.push(`   0 ${unitOf(t.ex)}: ${whyText(t)}`)
       if (t.comment?.trim()) out.push(`   ${t.comment.trim()}`)
     })
   })
   return out.join('\n')
+}
+export const TRENDS: Record<Trend, [string, string]> = {
+  up: ['↑', 'Progres'], same: ['=', 'Bez zmian'], down: ['↓', 'Słabiej'], mixed: ['≈', 'Inny zakres'], new: ['·', 'Za mało danych'],
+}
+/** Wszystko o jednej osobie jako zwykły tekst dla agenta AI. Bez imienia, bo tekst może trafić poza aplikację. */
+export function summaryText(data: Data, clientId: string, since: number, now: number): string {
+  const day = (t: number, approx?: boolean) => `${approx ? 'ok. ' : ''}${new Date(t).toLocaleDateString('pl-PL')}`
+  const all = history(data, clientId), list = all.filter((s) => s.startedAt >= since), c = data.clients[clientId]
+  const out = ['# Podsumowanie treningów podopiecznego', '', `Stan na ${day(now)}. Zakończone treningi: ${all.length}.`]
+  if (list.length < all.length) out.push(`Ten tekst obejmuje tylko okres od ${day(since)}: ${list.length} z ${all.length} treningów.`)
+  if (alive(data.sessions).some((s) => s.clientId === clientId && !s.endedAt)) out.push('Jeden trening jeszcze trwa i nie jest tu uwzględniony.')
+  out.push('', '## Jak czytać', '', '- „80 kg × 5, 4 pow.” to dwie serie z ciężarem 80 kg: 5 i 4 powtórzenia.', '- „+” przed ciężarem znaczy ciężar dodany, np. do masy ciała lub sztangi.', '- „/ str.” i „na stronę” znaczą wynik na każdą stronę ciała.',
+    '- RIR to liczba powtórzeń, które zostały w zapasie.', '- 0 powtórzeń to seria niewykonana. Powód jest podany, jeśli trener go zapisał.', '- „bez wyniku” znaczy, że wyniku nie zanotowano. Cel z planu nie jest wynikiem.', '- „ok.” przy dacie znaczy datę przybliżoną, z notatek.')
+  if (c?.goal?.trim()) out.push('', '## Cel', '', c.goal.trim())
+  if (c?.note.trim()) out.push('', '## Notatka o podopiecznym', '', c.note.trim())
+  const notes = list.flatMap((s) => s.blocks.flatMap((b) => b.items).flatMap((t) => [t.comment?.trim(), whyText(t) && `0 ${unitOf(t.ex)}: ${whyText(t)}`].filter(Boolean).map((x) => `- ${day(s.startedAt, s.approx)}, ${s.name}, ${t.ex.name}: ${x}`)))
+  out.push('', '## Uwagi trenera i powody niewykonanych serii', '', ...(notes.length ? notes : ['Brak.']))
+  out.push('', '## Progres na ćwiczeniach', '', 'Najlepsza seria z pierwszego i ostatniego treningu w tym okresie.', '')
+  const best = (r: Result) => `${fmtSets([r.best], r.ex)}${side(r.ex)} (${day(r.at, r.approx)})`
+  const p = progress(list, 0).sort((a, b) => a.name.localeCompare(b.name, 'pl'))
+  out.push(...(p.length ? p.map((x) => `- ${data.exercises[x.exId]?.name ?? x.name} [${catName(data.exercises[x.exId]?.cat ?? x.last.ex.cat)}]: ${x.trend === 'new' ? best(x.last) : `${best(x.first)} → ${best(x.last)}`}. ${TRENDS[x.trend][1]}, treningi z wynikiem: ${x.results.length}`) : ['Brak wyników.']))
+  out.push('', '## Historia treningów, od najnowszego', '', ...(list.length ? list.map((s) => `### ${sessionText(s, true)}\n`) : ['Brak treningów.']))
+  return `${out.join('\n').trim()}\n`
 }
 export function findExercises(data: Data, q: string, cat = ''): Exercise[] {
   const words = norm(q).split(/\s+/).filter(Boolean)

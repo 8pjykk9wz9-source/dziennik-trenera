@@ -2,7 +2,24 @@ import type { ComponentChildren, VNode } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Store } from './store'
 
-export type View = { v: 'home' } | { v: 'lib' } | { v: 'plans' } | { v: 'client'; id: string } | { v: 'work'; id: string } | { v: 'sess'; id: string } | { v: 'plan'; id: string }
+export type View = { v: 'home' } | { v: 'lib' } | { v: 'plans' } | { v: 'client'; id: string } | { v: 'work'; id: string } | { v: 'sess'; id: string } | { v: 'plan'; id: string } | { v: 'sum'; id: string }
+
+/* Adres ekranu po znaku #: zostaje w przeglądarce, nie trafia na serwer, i nie zawiera imion. */
+const PATHS: Record<View['v'], [string, string]> = {
+  home: ['podopieczni', 'Podopieczni'], plans: ['plany', 'Plany'], lib: ['cwiczenia', 'Ćwiczenia'], client: ['podopieczny', 'Podopieczny'],
+  sum: ['podsumowanie', 'Podsumowanie dla AI'], work: ['trwajacy', 'Trwający trening'], sess: ['trening', 'Trening z historii'], plan: ['uklad', 'Układanie'],
+}
+export const urlOf = (v: View) => `#/${PATHS[v.v][0]}${'id' in v ? `/${encodeURIComponent(v.id)}` : ''}`
+export function viewOf(hash: string): View | null {
+  const [, path, id] = hash.split('/'), k = (Object.keys(PATHS) as View['v'][]).find((x) => PATHS[x][0] === path)
+  if (!k) return null
+  if (k === 'home' || k === 'plans' || k === 'lib') return { v: k }
+  try { return id ? { v: k, id: decodeURIComponent(id) } : null } catch { return null }
+}
+function address(v: View, push: boolean) {
+  document.title = `${PATHS[v.v][1]} · Dziennik trenera`
+  try { if (push) window.history.pushState(null, '', urlOf(v)); else window.history.replaceState(null, '', urlOf(v)) } catch { /* przeglądarka ogranicza liczbę zmian adresu; ekran działa bez tego */ }
+}
 interface Toast { text: string; undo?: () => void }
 
 /** Widok na komputer. Warunek wysokości wyklucza telefon obrócony poziomo. */
@@ -19,7 +36,7 @@ export const ui = {
   notify() { listeners.forEach((f) => f()) },
   subscribe(f: () => void) { listeners.add(f); return () => { listeners.delete(f) } },
   go(view: View) {
-    if (isWide()) window.history.pushState(view, '')
+    address(view, isWide())
     ui.view = view; ui.sheet = null; ui.toast = null // „Cofnij” nie może działać na innym ekranie
     try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)) } catch { /* tylko wygoda */ }
     ui.notify()
@@ -33,12 +50,19 @@ export const ui = {
   },
 }
 let toastTimer: ReturnType<typeof setTimeout> | undefined
-try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? 'null'); if (v?.v) ui.view = v } catch { /* start od listy */ }
+try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? 'null'); if (v?.v && v.v in PATHS) ui.view = v } catch { /* start od listy */ }
 
 WIDE.addEventListener('change', () => ui.notify())
 // Przyciski „wstecz” i „dalej” przeglądarki.
-window.history.replaceState(ui.view, '')
-addEventListener('popstate', (e) => { ui.view = (e.state as View | null) ?? { v: 'home' }; ui.sheet = null; ui.toast = null; ui.notify() })
+ui.view = viewOf(location.hash) ?? ui.view
+address(ui.view, false)
+// Liczy się tylko adres. Zapamiętany stan (e.state) bywa w Safari nieaktualny po „wstecz” i „dalej”.
+const arrive = () => {
+  if (location.hash === urlOf(ui.view)) return
+  ui.view = viewOf(location.hash) ?? { v: 'home' }; address(ui.view, false); ui.sheet = null; ui.toast = null; ui.notify()
+}
+addEventListener('popstate', arrive)
+addEventListener('hashchange', arrive)
 
 export const date = (t: number) => new Date(t).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' })
 /** Data treningu. „ok.” przy treningach z notatek, których dokładnej daty nie znamy. */
@@ -52,20 +76,23 @@ export function useNow(ms = 500) {
 export const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 export const H = (h: number) => ({ '--h': h }) as Record<string, number>
 
-export function Sheet({ title, children }: { title: string; children: ComponentChildren }) {
+/** hold: stuknięcie obok nie zamyka, bo coś by przepadło. foot: pasek pod przewijaną treścią. onClose: dokąd wrócić zamiast zamknięcia. */
+export function Sheet({ title, children, foot, hold, onClose = () => ui.close() }: { hold?: boolean; title: string; children: ComponentChildren; foot?: ComponentChildren; onClose?: () => void }) {
+  const shut = useRef(onClose); shut.current = onClose
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') ui.close() }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') shut.current() }
     if (!box.current?.contains(back)) box.current?.focus()
     addEventListener('keydown', esc)
     return () => { removeEventListener('keydown', esc); back?.focus?.() }
   }, [])
   return (
-    <div class="scrim" onClick={(e) => { if (e.target === e.currentTarget) ui.close() }}>
+    <div class="scrim" onClick={(e) => { if (e.target === e.currentTarget && !hold) onClose() }}>
       <div class="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={box}>
-        <div class="hd"><h2>{title}</h2><button class="ic" onClick={() => ui.close()} aria-label="Zamknij">×</button></div>
+        <div class="hd"><h2>{title}</h2><button class="ic" onClick={onClose} aria-label="Zamknij">×</button></div>
         <div class="bd">{children}</div>
+        {foot && <div class="ft">{foot}</div>}
       </div>
     </div>
   )

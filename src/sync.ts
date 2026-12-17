@@ -1,6 +1,6 @@
 import { CloudError, type PushResult, type Remote } from './cloud'
 import type { Store } from './store'
-import type { Block, Col, Doc, Session, SessionItem } from './types'
+import { PROFILE, type Block, type Client, type Col, type Doc, type Session, type SessionItem } from './types'
 
 /** Łączy dwie wersje treningu. Seria zapisana na dowolnym urządzeniu zostaje, chyba że ktoś ją usunął. */
 export function mergeSessions(a: Session, b: Session): Session {
@@ -28,8 +28,15 @@ export function mergeSessions(a: Session, b: Session): Session {
   if (gone.size) out.gone = [...gone]; else delete out.gone
   return endedAt ? { ...out, cur: null, rest: null, watch: null } : out
 }
+/** Łączy dwie wersje profilu pole po polu: wygrywa późniejsza zmiana danego pola. */
+export function mergeClients(a: Client, b: Client): Client {
+  const [neu, old] = a.updatedAt >= b.updatedAt ? [a, b] : [b, a]
+  const late = PROFILE.filter((f) => (old.edited?.[f] ?? 0) > (neu.edited?.[f] ?? 0))
+  if (!late.length) return neu
+  return { ...neu, ...Object.fromEntries(late.map((f) => [f, old[f]])), edited: { ...neu.edited, ...Object.fromEntries(late.map((f) => [f, old.edited![f]])) } }
+}
 export const mergeDocs = (col: Col, a: Doc, b: Doc): Doc =>
-  col === 'sessions' ? mergeSessions(a as Session, b as Session) : a.updatedAt >= b.updatedAt ? a : b
+  col === 'sessions' ? mergeSessions(a as Session, b as Session) : col === 'clients' ? mergeClients(a as Client, b as Client) : a.updatedAt >= b.updatedAt ? a : b
 
 export interface Api {
   readonly session: { user: string } | null

@@ -4,10 +4,11 @@ import { registerSW } from 'virtual:pwa-register'
 import { Account, cloudText, CloudStatus, startSync } from './account'
 import { hue } from './cats'
 import { ExerciseList, openForm } from './exercises'
-import { ClientProgress, Overview, Side } from './desk'
+import { ClientProgress, Overview, Side, Summary } from './desk'
 import { alive, fmtGoal, fmtSets, history, letters, sessionText, setCount, side, uid, whyText } from './logic'
 import { NewPlanSheet, PlanView, start, Templates, TemplateSheet } from './plan'
 import { Store } from './store'
+import type { ProfileField } from './types'
 import { Avatar, Danger, H, isWide, mmss, Sheet, ui, useNow, when } from './ui'
 import { liveSessions, SetSheet, Work } from './work'
 import './style.css'
@@ -70,6 +71,40 @@ function ClientSheet() {
     </Sheet>
   )
 }
+function Profile({ id }: { id: string }) {
+  const c = ui.store.data.clients[id]!, phone = c.phone?.trim(), email = c.email?.trim(), goal = c.goal?.trim(), note = c.note.trim(), edit = () => ui.open(() => <ProfileSheet id={id} />)
+  if (!phone && !email && !goal && !note) return <button class="btn s" onClick={edit}>Uzupełnij profil</button>
+  return (
+    <section class="stk">
+      <div class="bar"><h2>Profil</h2><button class="chip" aria-label="Zmień profil" onClick={edit}>Zmień</button></div>
+      <dl class="prof">
+        {phone && <div><dt>Telefon</dt><dd><a href={`tel:${phone.replace(/[^+\d]/g, '')}`}>{phone}</a></dd></div>}
+        {email && <div><dt>E-mail</dt><dd><a href={`mailto:${encodeURIComponent(email).replace('%40', '@')}`}>{email}</a></dd></div>}
+        {goal && <div><dt>Cel</dt><dd>{goal}</dd></div>}
+        {note && <div><dt>Notatka</dt><dd>{note}</dd></div>}
+      </dl>
+    </section>
+  )
+}
+function ProfileSheet({ id }: { id: string }) {
+  const c = ui.store.data.clients[id]!, [name, setName] = useState(c.name)
+  const up = (f: ProfileField, v: string) => { const now = ui.store.data.clients[id]!; ui.store.put('clients', { ...now, [f]: v, edited: { ...now.edited, [f]: Date.now() } }) }
+  // Imię zapisujemy dopiero po opuszczeniu pola: przy kasowaniu po literze zostałaby sama pierwsza.
+  const named = useRef(name); named.current = name
+  const keepName = () => { const v = named.current.trim(); if (v && v !== ui.store.data.clients[id]!.name) up('name', v) }
+  useEffect(() => keepName, [])
+  return (
+    <Sheet title="Profil podopiecznego">
+      <label><span class="lab">Imię</span><input autocomplete="off" value={name} onInput={(e) => setName(e.currentTarget.value)} onBlur={keepName} /></label>
+      <label><span class="lab">Telefon</span><input type="tel" autocomplete="off" value={c.phone ?? ''} onInput={(e) => up('phone', e.currentTarget.value)} /></label>
+      <label><span class="lab">E-mail</span><input type="email" autocomplete="off" autocapitalize="off" value={c.email ?? ''} onInput={(e) => up('email', e.currentTarget.value)} /></label>
+      <label><span class="lab">Cel</span><input autocomplete="off" placeholder="np. 100 kg na ławce" value={c.goal ?? ''} onInput={(e) => up('goal', e.currentTarget.value)} /></label>
+      <label><span class="lab">Notatka</span><textarea rows={4} placeholder="np. kontuzje i ograniczenia, dni treningów" value={c.note} onInput={(e) => up('note', e.currentTarget.value)} /></label>
+      <p class="mut">Zmiany zapisują się same.</p>
+      <button class="btn" onClick={() => ui.close()}>Gotowe</button>
+    </Sheet>
+  )
+}
 function BackupSheet() {
   const input = useRef<HTMLInputElement>(null), [msg, set] = useState('')
   const out = async () => {
@@ -116,10 +151,12 @@ function ClientView({ id }: { id: string }) {
             <button class="btn" onClick={() => ui.open(() => <NewPlanSheet client={id} />)}>Ułóż trening</button>
             <button class="btn s" onClick={() => start(id, null)}>Pusty trening</button>
           </div></>}
+        <Profile id={id} />
         <h2>Historia</h2>
         {hist.length ? <div class="stk">{hist.map((s) => (
           <button class="row" key={s.id} onClick={() => ui.go({ v: 'sess', id: s.id })}><span class="lt grey">{s.name.slice(0, 4)}</span><span><b>{s.title || s.name}</b><small>{when(s.startedAt, s.approx)} · serie: {setCount(s)}</small></span><span class="go">›</span></button>
         ))}</div> : <p class="mut">Pojawi się po pierwszym zakończonym treningu.</p>}
+        {!!hist.length && <button class="btn s" onClick={() => ui.go({ v: 'sum', id })}>Podsumowanie dla AI</button>}
         </div>
       </main>
     </>
@@ -165,20 +202,32 @@ function Library() {
   )
 }
 
+/** Adres wskazuje coś, czego nie ma na tym urządzeniu. Gdy dane dojdą z chmury, właściwy ekran pokaże się sam. */
+function Missing() {
+  return (
+    <>
+      <header><h1>Nie ma tego na tym urządzeniu</h1></header>
+      <main><p>Ten ekran mógł zostać usunięty albo dane nie są jeszcze pobrane z chmury.</p><button class="btn" onClick={() => ui.go({ v: 'home' })}>Przejdź do podopiecznych</button><CloudStatus /></main>
+    </>
+  )
+}
 function Screen() {
   const v = ui.view, d = ui.store.data
   if (v.v === 'lib') return <Library />
   if (v.v === 'plans') return <><Templates /><Tabs at="plans" /></>
   if (v.v === 'client' && d.clients[v.id] && !d.clients[v.id]!.deleted) return <ClientView key={v.id} id={v.id} />
+  if (v.v === 'sum' && d.clients[v.id] && !d.clients[v.id]!.deleted) return <Summary key={v.id} id={v.id} />
   if ((v.v === 'work' || v.v === 'sess') && d.sessions[v.id] && !d.sessions[v.id]!.deleted) return d.sessions[v.id]!.endedAt ? <SessionView key={v.id} id={v.id} /> : <Work key={v.id} id={v.id} />
   const p = v.v === 'plan' ? d.plans[v.id] : undefined, owner = p?.clientId ? d.clients[p.clientId] : undefined
   if (p && !p.deleted && (!p.clientId || (owner && !owner.deleted))) return <PlanView key={p.id} id={p.id} />
+  if (v.v !== 'home') return <Missing />
   return <Home />
 }
 function App() {
   const [, tick] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
     const a = ui.subscribe(() => tick(undefined as never)), b = ui.store.subscribe(() => tick(undefined as never))
+    tick(undefined as never) // zmiana mogła przyjść między pierwszym rysowaniem a subskrypcją
     const wake = () => { if (document.visibilityState === 'visible') { void ui.store.recover(); ui.notify() } }
     document.addEventListener('visibilitychange', wake)
     return () => { a(); b(); document.removeEventListener('visibilitychange', wake) }

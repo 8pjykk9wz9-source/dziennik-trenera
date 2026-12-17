@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { segment, segments, usedWeights, addToPlan, dropItem, editItem, newTemplate, removeItem, strayPlan, joinPrev, moveItem, newPlan, setSection, stale, whyText, sessionText, addExercise, editSet, finish, findExercises, fmtSets, hasTimer, lastSets, locate, logSet, progress, removeSet, startSession, skipRest, suggest, swapExercise, toggleWatch, trendOf, watchMs } from '../src/logic'
+import { addExercises, summaryText, setComment, segment, segments, usedWeights, addToPlan, dropItem, editItem, newTemplate, removeItem, strayPlan, joinPrev, moveItem, newPlan, setSection, stale, whyText, sessionText, addExercise, editSet, finish, findExercises, fmtSets, hasTimer, lastSets, locate, logSet, progress, removeSet, startSession, skipRest, suggest, swapExercise, toggleWatch, trendOf, watchMs } from '../src/logic'
 import type { Session } from '../src/types'
 import { catList, catName, hue, moveCat, toCat } from '../src/cats'
 import { data, ex } from './fixtures'
@@ -105,6 +105,8 @@ describe('opis i wyszukiwanie', () => {
   it('dodaje ćwiczenie w trakcie, osobno lub do superserii', () => {
     const s = startSession(data(), 'k', data().plans.p!, 0)
     expect(addExercise(s, ex('n'), true).blocks[0]!.items).toHaveLength(3)
+    const many = addExercises(s, [ex('n'), ex('m')], false); expect(many.blocks).toHaveLength(s.blocks.length + 2); expect(locate(many, many.cur)!.t.exId).toBe('n')
+    const inSup = addExercises(s, [ex('n'), ex('m')], true); expect(inSup.blocks[0]!.items).toHaveLength(4); expect(inSup.cur).toBe(s.cur)
     const own = addExercise(s, ex('n'), false)
     expect(own.blocks).toHaveLength(3); expect(locate(own, own.cur)!.t.exId).toBe('n')
   })
@@ -198,7 +200,7 @@ describe('układanie treningu', () => {
   it('plan z treningu nie niesie ciężarów ani uwag, a trening z planu nie zmienia planu', () => {
     const { d, s } = past(0); s.blocks[0]!.items[0]!.note = 'boli bark'; s.blocks[0]!.items[1]!.comment = 'kolano'; d.sessions[s.id] = s
     const t = newTemplate('Klatka', s), text = JSON.stringify(t); expect(ids(t)).toEqual(['main:a+b']); expect(t.clientId).toBeUndefined()
-    expect(text).not.toMatch(/boli|kolano|72|"k"/); expect(t.blocks[0]!.items.map((x) => [x.amount, x.load, x.note])).toEqual([[{ min: 8, max: 12 }, null, ''], [{ min: 6, max: 6 }, null, '']])
+    expect(text.replace(t.id, '')).not.toMatch(/boli|kolano|72|"k"/); expect(t.blocks[0]!.items.map((x) => [x.amount, x.load, x.note])).toEqual([[{ min: 8, max: 12 }, null, ''], [{ min: 6, max: 6 }, null, '']])
     d.plans = { [t.id]: t }; const p = newPlan(d, 'k', t); expect([p.name, p.title, p.clientId]).toEqual(['#8', 'Klatka', 'k'])
     const mine = editItem(removeItem(p, 0, 1), 0, 0, { amount: { min: 3, max: 3 } }); expect(ids(mine)).toEqual(['main:a']); expect(JSON.stringify(t)).toBe(text)
     const run = startSession(d, 'k', p, 9), a = items(run)[0]!; expect(suggest(a, lastSets(d, 'k', 'a', a.ex)).weight).toBe(70); expect(suggest(a, lastSets(d, 'nowa', 'a', a.ex)).weight).toBeNull()
@@ -213,6 +215,14 @@ describe('układanie treningu', () => {
     expect(segments(segment(72.5, 2.5, true), 2.5, true)).toEqual([60, 62.5, 65, 67.5, 70, 72.5, 75, 77.5]); expect(segments(segment(12, 1, false), 1, false).slice(7, 12)).toEqual([8, 9, 10, 11, 12])
     for (const step of [0.5, 1, 1.25, 2, 2.5, 5]) for (const w of [true, false]) for (let i = w ? 0 : 1; i < 200; i++) { const v = Math.round(i * step * 100) / 100, s = segments(segment(v, step, w), step, w); expect(s).toContain(v); expect(s.length).toBeLessThanOrEqual(15) }
     const { d, s } = past(0); d.sessions[s.id] = s; expect(usedWeights(d, 'k', 'a', d.exercises.a!)).toEqual([70, 72.5]); expect(usedWeights(d, 'inny', 'a', d.exercises.a!)).toEqual([]); expect(usedWeights(d, 'k', 'a', { ...d.exercises.a!, unit: 'lbs' })).toEqual([])
+  })
+  it('podsumowanie dla AI: bez imienia, z uwagami i tylko z wybranego okresu', () => {
+    const { d, s } = past(0); d.clients.k = { id: 'k', updatedAt: 1, name: 'Zenobia', hue: 1, note: 'uraz kolana', goal: 'setka', phone: '600100200', email: 'zen@example.com' }
+    d.sessions[s.id] = setComment(s, items(s)[0]!.id, 'kłuje bark'); d.sessions.x = { ...structuredClone(s), id: 'x', name: '#8', startedAt: 9e9, endedAt: 9e9 + 5 }
+    d.sessions.cudzy = { ...structuredClone(s), id: 'cudzy', clientId: 'inny', name: '#99' }; d.sessions.trwa = { ...structuredClone(s), id: 'trwa', name: '#77', endedAt: 0 }
+    const all = summaryText(d, 'k', 0, 1e10); expect(all).toContain('Zakończone treningi: 2.'); expect(all).toContain('kłuje bark'); expect(all).toContain('uraz kolana'); expect(all).toContain('setka'); expect(all).toContain('### #7'); expect(all.indexOf('### #8')).toBeLessThan(all.indexOf('### #7'))
+    expect(all).toContain('trening jeszcze trwa'); expect(all).not.toMatch(/Zenobia|600100200|example|#99|#77|undefined|NaN/)
+    const part = summaryText(d, 'k', 5, 1e10); expect(part).toContain('1 z 2 treningów'); expect(part).not.toContain('kłuje bark')
   })
   it('podpowiada tylko ćwiczenia nierobione od trzech tygodni', () => {
     const { d, s } = past(0); d.sessions[s.id] = s; const day = 86400000

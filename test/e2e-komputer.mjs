@@ -49,6 +49,19 @@ try {
     await page.locator('.chips').getByRole('button', { name: 'Dupa' }).click(); await page.getByRole('button', { name: /Zmień nazwę/ }).click(); await page.getByLabel('Nazwa', { exact: true }).fill('Pośladki'); await btn('Zapisz').click()
     await page.getByRole('button', { name: /„Pośladki”/ }).waitFor(); assert.equal(await page.locator('.list .row').count(), 3); assert.equal(await page.getByText('Dupa').count(), 0)
     await page.getByRole('button', { name: /Zmień nazwę/ }).click(); await page.getByLabel('Nazwa', { exact: true }).fill('chwyt'); await btn('Połącz partie').click(); await page.getByRole('button', { name: /„Chwyt”/ }).waitFor(); assert.equal(await page.locator('.list .row').count(), 4)
+    // adresy ekranów i podsumowanie dla AI
+    const at = () => new URL(page.url()).hash, B = 'http://localhost:4196/'
+    assert.equal(at(), '#/cwiczenia'); await btn('Podopieczni').click(); await page.locator('tbody tr', { hasText: 'Celina' }).click(); assert.equal(at(), '#/podopieczny/k2')
+    await btn('Uzupełnij profil').click(); await page.getByLabel('Telefon').fill('600 100 200'); await page.getByLabel('E-mail').fill('celina@example.com'); await page.getByLabel('Cel').fill('Setka na ławce'); await page.getByLabel('Notatka').fill('Uraz kolana\nŚrody i piątki'); await page.getByLabel('Imię').press('End'); for (let i = 0; i < 6; i++) await page.getByLabel('Imię').press('Backspace'); await btn('Gotowe').click()
+    assert.equal(await page.locator('h1').innerText(), 'Celina'); assert.equal(await page.getByRole('link', { name: '600 100 200' }).getAttribute('href'), 'tel:600100200'); assert.equal(await page.getByRole('link', { name: 'celina@example.com' }).getAttribute('href'), 'mailto:celina@example.com')
+    await btn('Zmień profil').click(); await page.getByLabel('Imię').fill('Cela'); await page.keyboard.press('Escape'); await page.getByRole('heading', { name: 'Cela', exact: true }).waitFor()
+    await btn('Zmień profil').click(); await page.getByLabel('Imię').fill('Celina'); await btn('Gotowe').click()
+    await page.reload(); await page.getByText('Uraz kolana').waitFor(); await shot('8b-profil')
+    await btn('Podsumowanie dla AI').click(); assert.equal(at(), '#/podsumowanie/k2'); const text = await page.locator('article').innerText(); assert.match(text, /Zakończone treningi: 6\./); assert.doesNotMatch(text, /Celina|undefined|NaN/); assert.equal((text.match(/^### /gm) ?? []).length, 6); await shot('9-podsumowanie')
+    await page.goBack(); await page.getByRole('heading', { name: 'Celina' }).waitFor(); await page.goForward(); await page.locator('article').waitFor(); await page.reload(); await page.locator('article').waitFor()
+    for (const [hash, want] of [['plany', 'Plany'], ['podopieczny/k0', 'Ada'], ['trening/s0-3', /Ada/], ['podopieczny/nie-ma', 'Nie ma tego na tym urządzeniu']]) { await page.goto(`${B}#/${hash}`); await page.getByRole('heading', { level: 1, name: want }).waitFor(); assert.equal(at(), `#/${hash}`) }
+    await page.goto(`${B}#/bzdura`); await page.locator('tbody tr').first().waitFor(); assert.equal(at(), '#/podopieczni')
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('button')].filter((x) => !(x.getAttribute('aria-label') || x.innerText).trim()).length), 0)
     // najwęższe okno komputera
     await page.setViewportSize({ width: 900, height: 640 }); await btn('Podopieczni').click(); await shot('7-waskie')
     for (const open of [null, 'Celina']) { if (open) await page.locator('tbody tr', { hasText: open }).click(); assert.equal(await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('main')].some((m) => m.scrollWidth > m.clientWidth)), false, `wystaje: ${open}`) }

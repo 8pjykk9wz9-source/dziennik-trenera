@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useRef } from 'preact/hooks'
 import { hue } from './cats'
-import { ExerciseList, openForm } from './exercises'
-import { addExercise, alive, editSet, finish, fmtGoal, fmtSets, fmtWeight, goalOf, hasTimer, lastSets, letters, locate, logSet, nf, range, removeSet, setComment, setCount, side, skipRest, suggest, swapExercise, toggleWatch, unitOf, usedWeights, watchMs, whyText, type Draft } from './logic'
+import { ExerciseList, openForm, openMany } from './exercises'
+import { addExercises, alive, editSet, finish, fmtGoal, fmtSets, fmtWeight, goalOf, hasTimer, lastSets, letters, locate, logSet, nf, range, removeSet, setComment, setCount, side, skipRest, suggest, swapExercise, toggleWatch, unitOf, usedWeights, watchMs, whyText, type Draft } from './logic'
 import { Pick } from './pick'
 import { beep, keepAwake, unlockSound } from './sound'
 import type { ExConfig, Exercise, Session, SessionItem, SetRec } from './types'
@@ -68,7 +68,7 @@ export function Work({ id }: { id: string }) {
       <footer>
         <RestBar s={s} />
         <div class="two">
-          <button class="btn s" onClick={() => ui.open(() => <AddSheet id={id} />)}>+ Ćwiczenie</button>
+          <button class="btn s" onClick={() => openAdd(id)}>+ Ćwiczenie</button>
           <button class="btn" onClick={() => ui.open(() => <FinishSheet id={id} />)}>Zakończ</button>
         </div>
       </footer>
@@ -233,15 +233,13 @@ function SwapSheet({ id, item }: { id: string; item: string }) {
     </Sheet>
   )
 }
-function AddSheet({ id }: { id: string }) {
-  const [sup, setSup] = useState(false), s = session(id)
-  const add = (e: Exercise) => { save(addExercise(session(id), e, sup)); ui.close() }
-  return (
-    <Sheet title="Dodaj ćwiczenie">
-      {s.cur && <Chips options={[[0, 'Osobno'], [1, 'W superserii z bieżącym']]} value={sup ? 1 : 0} onPick={(v) => setSup(v === 1)} />}
-      <ExerciseList onPick={add} onNew={(e) => openForm(e, true, add)} extra={(e) => fmtSets(lastSets(ui.store.data, s.clientId, e.id, e), e)} />
-    </Sheet>
-  )
+function openAdd(id: string) {
+  let sup = false
+  openMany({
+    head: () => session(id).cur && <Chips options={[[0, 'Osobno'], [1, 'W superserii z bieżącym']]} value={sup ? 1 : 0} onPick={(v) => { sup = v === 1; ui.notify() }} />,
+    extra: (e) => fmtSets(lastSets(ui.store.data, session(id).clientId, e.id, e), e),
+    onAdd: (list) => save(addExercises(session(id), list, sup)),
+  })
 }
 function FinishSheet({ id }: { id: string }) {
   const n = setCount(session(id))

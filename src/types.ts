@@ -12,7 +12,13 @@ export interface ExConfig {
 }
 /** cat: klucz partii startowej albo własna nazwa. wasCats: partie, których nazwę trener zmienił. */
 export interface Exercise extends Doc, ExConfig { aliases: string[]; wasCats?: string[] }
-export interface Client extends Doc { name: string; hue: number; note: string }
+/** note: stała notatka o osobie, np. kontuzje i ograniczenia. */
+export interface Client extends Doc { name: string; hue: number; note: string; phone?: string; email?: string; goal?: string
+  /** Kiedy zmieniono dane pole. Dzięki temu dopiski z dwóch urządzeń się nie kasują. */
+  edited?: Partial<Record<ProfileField, number>>
+}
+export const PROFILE = ['name', 'phone', 'email', 'goal', 'note'] as const
+export type ProfileField = typeof PROFILE[number]
 
 export interface PlanItem { exId: string; amount: Range | null; secs?: number; load: Range | null; goal?: number; note: string }
 export interface Block<T> { section: string; sets: Range; rest: number; items: T[] }

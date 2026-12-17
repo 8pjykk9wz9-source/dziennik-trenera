@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { Cloud } from '../src/cloud'
 import { addExercise, finish, logSet, removeSet, startSession } from '../src/logic'
 import { Store } from '../src/store'
-import { mergeSessions, Sync } from '../src/sync'
+import { mergeClients, mergeSessions, Sync } from '../src/sync'
 import type { Session } from '../src/types'
 import { PASS, cloud } from './chmura.mjs'
 import { data, ex } from './fixtures'
@@ -28,6 +28,15 @@ it('wysyła wszystko, a nowy telefon pobiera to samo', async () => {
   await a.sync.run(); expect(a.sync.status).toBe('ok'); expect(a.store.pending()).toEqual([])
   const b = await phone(e); await b.sync.run()
   expect(b.store.data).toEqual(JSON.parse(JSON.stringify(a.store.data))); expect(b.store.pending()).toEqual([])
+})
+it('profil: dopiski z dwóch urządzeń zostają, a celowo wyczyszczone pole nie wraca', async () => {
+  const e = await fresh(), a = await phone(e); fill(a.store); await a.sync.run(); const b = await phone(e); await b.sync.run()
+  const edit = (s: Store, f: 'note' | 'phone', v: string, at: number) => { const x = s.data.clients.k!; s.put('clients', { ...x, [f]: v, edited: { ...x.edited, [f]: at } }) }
+  edit(a.store, 'note', 'uraz kolana', 10); edit(b.store, 'phone', '600', 20); await b.sync.run(); await a.sync.run(); await b.sync.run()
+  for (const s of [a.store, b.store]) { expect(s.data.clients.k!.note).toBe('uraz kolana'); expect(s.data.clients.k!.phone).toBe('600'); expect(s.pending()).toEqual([]) }
+  edit(a.store, 'note', '', 30); edit(b.store, 'phone', '700', 40); await b.sync.run(); await a.sync.run(); await b.sync.run()
+  for (const s of [a.store, b.store]) { expect(s.data.clients.k!.note).toBe(''); expect(s.data.clients.k!.phone).toBe('700') }
+  const x = a.store.data.clients.k!; expect(mergeClients({ ...x, updatedAt: 5 }, { ...x, updatedAt: 9, deleted: true }).deleted).toBe(true)
 })
 it('bez internetu zapisuje dalej, a po powrocie dosyła, także po zamknięciu aplikacji', async () => {
   const e = await fresh(), a = await phone(e), id = fill(a.store); await a.sync.run()
