@@ -4,7 +4,8 @@ import { Grip, type Slot } from './drag'
 import { ExerciseList, openForm, openMany } from './exercises'
 import { addToPlan, dropItem, editBlock, editItem, fmtSets, fmtWeight, history, joinPrev, lastSets, letters, moveBlock, moveItem, newPlan, newTemplate, nf, norm, range, removeItem, setSection, side, splitItem, stale, startSession, templates, unitOf, usedWeights } from './logic'
 import { Pick } from './pick'
-import type { Exercise, Plan, PlanItem, Session } from './types'
+import { Icon, TipsButton, TipsCard, type Tip } from './tips'
+import type { Exercise, Plan, PlanItem, Range, Session, SetRec } from './types'
 import { Chips, Danger, H, isWide, Sheet, ui, when } from './ui'
 
 const plan = (id: string) => ui.store.data.plans[id]!
@@ -64,6 +65,21 @@ export function Templates() {
   )
 }
 
+const TIPS: Tip[] = [
+  { icon: 'grip', text: 'Przeciągnij za kropki, żeby zmienić kolejność albo dołożyć ćwiczenie do superserii.' },
+  { icon: 'tap', text: 'Stuknij nazwę, żeby zamienić ćwiczenie, dopisać uwagę albo połączyć w superserię.' },
+  { icon: 'edit', text: 'Stuknij serie, powtórzenia lub ciężar, żeby je zmienić.' },
+  { icon: 'pause', text: 'Dwie kreski to przerwa między seriami.' },
+  { icon: 'save', text: 'Zmiany zapisują się same.' },
+]
+const PLAN_TIPS: Tip[] = [{ icon: 'share', text: 'To szablon dla wszystkich podopiecznych. Zmiany nie ruszają treningów, które już z niego powstały.' }, ...TIPS.map((t) => (t.icon === 'edit' ? { ...t, text: 'Stuknij serie lub powtórzenia, żeby je zmienić.' } : t))]
+const fmtSeries = (r: Range) => `${range(r)} ${r.max === 1 ? 'seria' : r.max < 5 ? 'serie' : 'serii'}`
+/** Czy ostatni wynik mówi coś ponad ustawiony cel i ciężar. Zakres (np. 8–12) nie zdradza wyniku, więc wtedy też tak. */
+const tells = (sets: SetRec[], t: PlanItem, e: Exercise) => {
+  const is = (r: Range | null, v: number | null) => !!r && r.min === r.max && r.min === v
+  return !sets.every((s) => is(t.amount, s.amount) && (e.measure !== 'repsTime' || s.secs === (t.secs ?? 5)) && (e.weight === 'none' || is(t.load, s.weight)))
+}
+
 /** Układanie: treningu jednej osoby albo planu dla wszystkich. */
 export function PlanView({ id }: { id: string }) {
   const p = plan(id), client = p.clientId ?? '', lt = letters(p), n = p.blocks.length
@@ -81,15 +97,15 @@ export function PlanView({ id }: { id: string }) {
     const out: Slot[] = []
     let prev = 0
     list.querySelectorAll('.blk').forEach((el, i) => {
-      const b = plan(id).blocks[i]!, before = plan(id).blocks[i - 1], rows = [...el.querySelectorAll('.it')].map(at), first = at(el.querySelector('.sup, .it')!).a
+      const b = plan(id).blocks[i]!, before = plan(id).blocks[i - 1], rows = [...el.querySelectorAll('.it')].map(at), { a: first, b: last } = at(el.querySelector('.box')!)
       if (before && before.section !== b.section) out.push({ y: prev + 4, to: { i, j: null, section: before.section }, text: `Osobno, ${before.section}` }, { y: first - 3, to: { i, j: null, section: b.section }, text: `Osobno, ${b.section}` })
       else out.push({ y: before ? (prev + first) / 2 : first - 3, to: { i, j: null, section: b.section }, text: 'Osobno' })
       if (!whole && rows.length > 1) rows.forEach((r, j) => {
-        out.push({ y: j ? (rows[j - 1]!.b + r.a) / 2 : r.a + 12, to: { i, j }, text: `W superserii ${lt[i]}` })
+        out.push({ y: r.a, to: { i, j }, text: `W superserii ${lt[i]}` })
         if (j === rows.length - 1) out.push({ y: r.b - 12, to: { i, j: j + 1 }, text: `W superserii ${lt[i]}` })
       })
-      prev = rows.at(-1)!.b
-      if (i === n - 1) out.push({ y: prev + 8, to: { i: n, j: null, section: b.section }, text: 'Osobno' })
+      prev = last
+      if (i === n - 1) out.push({ y: prev + 4, to: { i: n, j: null, section: b.section }, text: 'Osobno' })
     })
     return out
   }
@@ -115,49 +131,52 @@ export function PlanView({ id }: { id: string }) {
       // Gdy w trakcie przeciągania plan zmieni się z innego urządzenia, numery już nie pasują.
       onDrop={(to) => { if (plan(id).blocks === blocks) change(dropItem(plan(id), i, j, to), 'Zmieniono kolejność') }} />
   }
+  /** Serie i przerwa: w nagłówku superserii albo w ramce pojedynczego ćwiczenia. */
+  const sets = (i: number) => { const b = p.blocks[i]!; return <button class="val" aria-label={`Serie ${lt[i]}, ${b.section}: ${range(b.sets)}`} onClick={() => pickBlock(i, 'sets')}>{fmtSeries(b.sets)}</button> }
+  const rest = (i: number) => { const b = p.blocks[i]!; return <button class="val" title="Przerwa" aria-label={`Przerwa ${lt[i]}, ${b.section}: ${b.rest} s`} onClick={() => pickBlock(i, 'rest')}>{b.rest ? <><Icon name="pause" />{b.rest} s</> : 'Bez przerwy'}</button> }
+  const tips = client ? TIPS : PLAN_TIPS
   return (
     <>
-      <header><button class="ic" onClick={back} aria-label="Wróć">‹</button><h1 class="mid">{client ? `${ui.store.data.clients[client]?.name}: trening` : 'Plan'}</h1></header>
+      <header class="slim"><button class="ic" onClick={back} aria-label="Wróć">‹</button><h1 class="mid">{client ? `${ui.store.data.clients[client]?.name}: trening` : 'Plan'}</h1><TipsButton tips={tips} /></header>
       <main class="client">
         <section class="stk">
-          {client ? <div class="two"><label class="nm"><span class="lab">Nazwa</span><input maxLength={12} value={p.name} onInput={(e) => put({ ...plan(id), name: e.currentTarget.value })} /></label>
-            <label><span class="lab">Opis</span><input maxLength={60} placeholder="np. Klatka, łapy" value={p.title} onInput={(e) => put({ ...plan(id), title: e.currentTarget.value })} /></label></div>
-            : <><label><span class="lab">Nazwa planu</span><input maxLength={60} placeholder="np. Klatka" value={p.title} onInput={(e) => put({ ...plan(id), title: e.currentTarget.value })} /></label>
-              <p class="mut">Szablon dla wszystkich podopiecznych. Zmiany nie ruszają treningów, które już z niego powstały.</p></>}
+          <div class="names">
+            {client && <label class="nm"><span class="lab">Nazwa</span><input maxLength={12} value={p.name} onInput={(e) => put({ ...plan(id), name: e.currentTarget.value })} /></label>}
+            <label><span class="lab">{client ? 'Opis' : 'Nazwa planu'}</span><input maxLength={60} placeholder={client ? 'np. Klatka, łapy' : 'np. Klatka'} value={p.title} onInput={(e) => put({ ...plan(id), title: e.currentTarget.value })} /></label>
+          </div>
+          <TipsCard key={client ? 'trening' : 'plan'} id={client ? 'trening' : 'plan'} tips={tips} />
           {!n && <section class="empty"><h2>Dodaj pierwsze ćwiczenie</h2><p>{client ? 'Serie, powtórzenia i ciężar' : 'Serie, powtórzenia i przerwę'} ustawisz od razu na liście.</p></section>}
-          {!!n && <p class="mut">Przeciągnij za kropki, żeby zmienić kolejność. Stuknij nazwę, żeby zamienić ćwiczenie albo dopisać uwagę.</p>}
-          <div class="plan" data-list>{p.blocks.map((b, i) => (
-            <section class="blk" key={b.items[0]!.exId + i} {...(b.items.length > 1 && { 'data-drag': '' })}>
+          <div class="plan" data-list>{p.blocks.map((b, i) => { const multi = b.items.length > 1; return (
+            <section class="blk" key={b.items[0]!.exId + i}>
               {b.section !== p.blocks[i - 1]?.section && <div class="bh"><b>{b.section}</b></div>}
-              <div class="sup">{b.items.length > 1 && grip(`superseria ${lt[i]}, ${b.section}`, i, null)}<span>{b.items.length > 1 && `Superseria ${lt[i]}`}</span>
-                <button class="val" aria-label={`Serie ${lt[i]}, ${b.section}: ${range(b.sets)}`} onClick={() => pickBlock(i, 'sets')}>Serie: {range(b.sets)}</button>
-                <button class="val" aria-label={`Przerwa ${lt[i]}, ${b.section}: ${b.rest} s`} onClick={() => pickBlock(i, 'rest')}>{b.rest ? `Przerwa: ${b.rest} s` : 'Bez przerwy'}</button></div>
-              {b.items.map((t, j) => { const e = ui.store.data.exercises[t.exId]; if (!e) return null
-                const prev = fmtSets(lastSets(ui.store.data, client, e.id, e), e)
-                return (
-                  <div class="it" key={t.exId + j} data-drag>
-                    {grip(e.name, i, j)}
-                    <div class="ed">
+              <div class={`box${multi ? '' : ' one'}`} data-drag>
+                {multi && <div class="sup num">{grip(`superseria ${lt[i]}, ${b.section}`, i, null)}<span>Superseria {lt[i]}</span>{sets(i)}{rest(i)}</div>}
+                {b.items.map((t, j) => { const e = ui.store.data.exercises[t.exId]; if (!e) return null
+                  const last = lastSets(ui.store.data, client, e.id, e), prev = tells(last, t, e) && `ostatnio ${fmtSets(last, e)}`
+                  return (
+                    <div class="it" key={t.exId + j} {...(multi && { 'data-drag': '' })}>
+                      {grip(e.name, i, j)}
                       <button class="o" onClick={() => ui.open(() => <ItemEdit id={id} i={i} j={j} />)}>
                         <span class="lt c" style={H(hue(e.cat))}>{lt[i]}{j + 1}</span>
-                        <span><b>{e.name}</b>{(t.note || prev) && <small>{[t.note, prev && `ostatnio ${prev}`].filter(Boolean).join(' · ')}</small>}</span>
+                        <span><b>{e.name}</b>{(t.note || prev) && <small>{[t.note, prev].filter(Boolean).join(' · ')}</small>}</span>
                       </button>
                       <div class="vals num">
+                        {!multi && sets(i)}
                         <button class={`val${t.amount ? '' : ' no'}`} aria-label={`Cel: ${e.name}`} onClick={() => pickItem(i, j, 'amount')}>{t.amount ? `${range(t.amount)} ${e.measure === 'repsTime' ? '×' : unitOf(e)}${side(e)}` : '+ cel'}</button>
                         {e.measure === 'repsTime' && <button class="val" aria-label={`Czas powtórzenia: ${e.name}`} onClick={() => pickItem(i, j, 'secs')}>{nf(t.secs ?? 5)} s</button>}
                         {client && e.weight !== 'none' && <button class={`val${t.load ? '' : ' no'}`} aria-label={`Ciężar: ${e.name}`} onClick={() => pickItem(i, j, 'load')}>{t.load ? fmtWeight(range(t.load), e) : '+ ciężar'}</button>}
+                        {!multi && rest(i)}
                       </div>
-                    </div>
-                    <button class="ar x" aria-label={`Usuń: ${e.name}`} onClick={() => change(removeItem(plan(id), i, j), `Usunięto: ${e.name}`)}>×</button>
-                  </div>) })}
+                      <button class="ar x" aria-label={`Usuń: ${e.name}`} onClick={() => change(removeItem(plan(id), i, j), `Usunięto: ${e.name}`)}>×</button>
+                    </div>) })}
+              </div>
             </section>
-          ))}</div>
+          ) })}</div>
         </section>
         <div class="rail">
           {client && <Hints id={id} client={client} />}
           {client && !!n && <button class="btn s" onClick={() => ui.open(() => <TemplateSheet from={plan(id)} />)}>Zapisz też jako plan</button>}
           <Danger label={client ? 'Usuń trening' : 'Usuń plan'} onConfirm={() => { ui.store.remove('plans', id); leave() }} />
-          {isWide() && <p class="mut">Zmiany zapisują się same.</p>}
         </div>
       </main>
       <footer><div class="two"><button class="btn s" onClick={openAdd}>+ Ćwiczenie</button>{client ? <button class="btn" disabled={!n} onClick={() => start(client, plan(id))}>Zacznij trening</button> : <button class="btn" onClick={back}>Gotowe</button>}</div></footer>

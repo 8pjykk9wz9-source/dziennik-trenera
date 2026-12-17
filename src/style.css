@@ -60,19 +60,35 @@ nav button{flex:1;border-radius:11px;font-weight:600;font-size:15px;text-align:c
 .note{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:15px;line-height:1.5;margin:0;background:var(--pl);border-radius:18px;padding:16px;user-select:text;-webkit-user-select:text}
 .g4{grid-template-columns:repeat(4,minmax(0,1fr))}
 .segs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--pl);border-radius:14px;padding:3px}.segs button{border-radius:11px;text-align:center;font-weight:620;font-size:13px;letter-spacing:-.02em;white-space:nowrap}.segs [aria-pressed=true]{background:light-dark(#fff,#3a3a40);box-shadow:0 1px 4px #0003}
-.val{background:var(--pl2);border-radius:12px;padding:0 12px;font-weight:620;font-size:15px;white-space:nowrap;flex:none}.val.no{color:var(--mut)}.sup .val{background:var(--pl);font-size:14px}
-.ed{flex:1;display:flex;flex-wrap:wrap;align-items:center}.it .ed .o{flex:1 1 250px;min-height:52px}.vals{display:flex;flex-wrap:wrap;gap:6px;padding:0 0 10px 48px}
+.val{background:var(--pl2);border-radius:12px;padding:0 12px;font-weight:620;font-size:15px;white-space:nowrap;flex:none}.val.no{color:var(--mut)}
 .lab{font-size:14px;color:var(--mut);margin-bottom:6px;display:block}
 .toast{position:fixed;left:0;right:0;margin:auto;width:max-content;max-width:min(94%,560px);top:calc(env(safe-area-inset-top) + var(--top,0px) + 8px);box-shadow:0 4px 18px #0004;background:var(--ink);color:var(--bg);border-radius:99px;padding:2px 8px 2px 18px;display:flex;align-items:center;gap:12px;z-index:6;font-weight:560;font-size:15px;min-height:48px}.toast span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.toast button{padding:0 14px;font-weight:750;text-decoration:underline}
 .rail{display:flex;flex-direction:column;gap:14px}.rail>*{flex:none}
 .ar{width:44px;align-self:stretch;flex:none;text-align:center;font-size:20px;font-weight:650;border-radius:12px}.it .ar:last-child{margin-right:6px}
 .it .o>span:nth-child(2){flex:1}.it .o small{display:block}
-.plan{position:relative;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
 .grip{width:40px;align-self:stretch;flex:none;display:grid;place-items:center;touch-action:none;cursor:grab;-webkit-touch-callout:none;border-radius:12px}.grip i{width:12px;height:20px;background:radial-gradient(circle,var(--mut) 1.8px,transparent 2.2px) 0 0/6px 6.7px}
-.grip+.ed .o{padding-left:0}.x{color:var(--mut);font-size:24px}
+.x{color:var(--mut);font-size:24px}
 .drag{position:relative;z-index:3;opacity:.92;pointer-events:none}.drag.it,.drag .it{box-shadow:0 6px 22px #0003}.drag .grip{cursor:grabbing}
 .drop{position:absolute;left:0;right:0;height:4px;margin-top:-2px;border-radius:4px;background:#0a84ff;pointer-events:none}.drop::after{content:attr(data-text);z-index:4;position:absolute;right:8px;top:50%;transform:translateY(-50%);background:#0066d6;color:#fff;font-size:13px;font-weight:650;border-radius:99px;padding:3px 10px;white-space:nowrap}
-.sup{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:620;padding:0 6px 0 4px}.sup span{flex:1}.nm{max-width:112px}
+/* Układanie treningu. Jedna ramka na blok. Pole .val ma 44 px wysokości dla palca, a rysuje się niższe. */
+.slim{min-height:56px;padding:8px 16px 4px}
+.names{display:flex;gap:8px}.names label{flex:1;position:relative}.names .nm{flex:0 0 92px}.names .lab{position:absolute;left:14px;top:6px;margin:0;font-size:12px;line-height:14px;pointer-events:none}.names input{display:block;padding:18px 14px 2px}
+.plan{position:relative;display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}.plan .blk{gap:2px}.plan .bh{line-height:18px}
+.plan .box{background:var(--pl);border-radius:18px}
+.plan .it{display:grid;grid-template:"g o x" auto "g v v" auto / 44px minmax(0,1fr) 44px;align-items:stretch;background:none;border-radius:0}.plan .it+.it,.plan .sup+.it{border-top:1px solid var(--pl2)}
+.plan .grip{grid-area:g;width:44px}.plan .grip i{height:19px}.plan .x{grid-area:x;margin:0}
+.plan .o{grid-area:o;min-height:44px;gap:10px;padding:3px 0}.plan .it b,.plan .it small{line-height:1.2}.plan .it small{font-size:13px;overflow-wrap:anywhere}.plan .lt{height:32px}
+.plan .vals{grid-area:v;display:flex;flex-wrap:wrap;gap:0 6px;padding:0 10px 0 0}
+/* Pojedyncze ćwiczenie ma w rzędzie także serie i przerwę, więc rząd dostaje całą szerokość ramki. */
+.plan .one .it{grid-template-areas:"g o x" "v v v"}.plan .one .vals{padding:0 10px;gap:0 5px}
+.plan .val{position:relative;isolation:isolate;background:none;min-width:44px;padding:0 10px;text-align:center}.plan .val::before{content:"";position:absolute;inset:5px 0;z-index:-1;background:var(--pl2);border-radius:11px}
+.plan .one .val{padding:0 8px;font-size:14px}
+.plan .sup{display:flex;align-items:center;gap:6px;padding-right:10px;font-size:14px;font-weight:620}.plan .sup span{flex:1;margin-left:-6px}
+.plan .it.drag{background:var(--pl);border-radius:18px;border-color:transparent}.plan .box.drag{box-shadow:0 6px 22px #0003}.plan .box.drag .it{box-shadow:none}
+.ico{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.val .ico{width:15px;height:15px;margin:-2px 3px 0 -3px;vertical-align:middle;color:var(--mut)}
+.tips{list-style:none;margin:0;padding:0;display:grid;gap:14px}.tips li{display:flex;gap:12px}.tips .ico{margin-top:1px;color:var(--mut)}
+.tipc{background:var(--pl);border-radius:18px;padding:14px;display:grid;gap:12px}.tipc .tips{gap:8px;font-size:14px}.tipc .btn{min-height:44px;border-radius:14px;font-size:15px;background:var(--pl2)}
+@media (max-width:359px){.plan .val{padding:0 7px;font-size:14px}.plan .sup{gap:4px}}
 .two .save{min-width:0}.nil{width:60px;background:#ffffff70;color:#0b0b0c}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:16px}
 /* Kontuzje i pytania po treningu */
@@ -92,7 +108,7 @@ aside button{border-radius:12px;padding:0 12px;font-weight:600}aside button:hove
 .pane>footer{flex:none;padding:8px 16px 16px;border-top:1px solid var(--pl2)}
 main.client{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:32px;align-content:start;align-items:start}.client h2{margin:0}
 .lib .list{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}.lib .chips{flex-wrap:wrap;overflow:visible}.lib>.btn{align-self:start}
-.vals{padding:8px 0}.scrim{align-items:center}.sheet{max-width:560px;border-radius:28px}
+.plan .box .it{grid-template:"g o v x" auto / 44px minmax(190px,1fr) auto 44px;min-height:56px;align-items:center}.plan .grip{align-self:stretch}.plan .box .vals{justify-content:flex-end;padding:0 4px;gap:0 6px}.plan .box .val{padding:0 10px;font-size:15px}.scrim{align-items:center}.sheet{max-width:560px;border-radius:28px}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:4px}.bar .chips{flex:none}
 table{width:100%;border-collapse:collapse;font-size:15px}th{text-align:left;font-weight:600;font-size:14px;color:var(--mut);padding:0 12px;height:40px;border-bottom:1px solid var(--pl2)}
 td{padding:8px 12px;border-bottom:1px solid var(--pl2);height:64px}td small{display:block}tbody tr{cursor:pointer}
