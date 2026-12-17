@@ -75,4 +75,4 @@ try {
     await page.setViewportSize({ width: 956, height: 440 }); await page.waitForTimeout(200); assert.equal(await page.locator('aside').count(), 0); await page.close()
   }
   assert.deepEqual(errors, []); await b.close(); console.log('OK: widok na komputerze')
-} finally { process.kill(-server.pid) }
+} finally { try { process.kill(-server.pid) } catch { console.error("serwer testowy zniknął wcześniej") } }

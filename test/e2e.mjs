@@ -204,4 +204,4 @@ try {
   // nic nie wystaje poza ekran
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('main')].some((m) => m.scrollWidth > m.clientWidth)), false)
   assert.deepEqual(errors, []); await ctx.close(); console.log('OK: cały trening przeszedł')
-} finally { process.kill(-server.pid) }
+} finally { try { process.kill(-server.pid) } catch { console.error("serwer testowy zniknął wcześniej") } }

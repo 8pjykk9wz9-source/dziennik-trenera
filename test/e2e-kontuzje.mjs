@@ -30,4 +30,4 @@ try {
     assert.equal(await page.evaluate(() => [...document.querySelectorAll('main')].some((m) => m.scrollWidth > m.clientWidth)), false); await page.close()
   }
   assert.deepEqual(errors, []); await b.close(); console.log('OK: kontuzje i pytania po treningu')
-} finally { process.kill(-server.pid) }
+} finally { try { process.kill(-server.pid) } catch { console.error("serwer testowy zniknął wcześniej") } }

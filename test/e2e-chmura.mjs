@@ -51,4 +51,4 @@ try {
   const d = await open(newDir()); await d.btn('Zaloguj się i włącz kopię w chmurze').click(); await login(d, mail, PASS); await d.page.waitForTimeout(4000)
   assert.deepEqual((await plans()).sort(), was.sort()); assert.ok(was.every((x) => x[0] && !x[1])); await d.ctx.close()
   assert.deepEqual(errors, []); await a.ctx.close(); await b.ctx.close(); console.log('OK: logowanie i chmura')
-} finally { process.kill(-server.pid); await c.close() }
+} finally { try { process.kill(-server.pid) } catch { console.error("serwer testowy zniknął wcześniej") }; await c.close() }
