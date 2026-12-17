@@ -94,3 +94,32 @@ function LoginSheet() {
     </Sheet>
   )
 }
+
+/* ---- osobisty link podopiecznego ---- */
+export const linkUrl = (k: string) => `${location.origin}/p/#${k}`
+const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('')
+/** Daje nowy link (stary przestaje działać). Wymaga logowania i internetu, bo link musi trafić do bazy. */
+export async function giveLink(clientId: string): Promise<string> {
+  if (!cloud || !sync || !ui.store.owner) throw new Error('Najpierw zaloguj się i włącz kopię w chmurze.')
+  if (ui.store.pending().length) await sync.run() // podopieczny musi już być w chmurze
+  const k = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replace(/\+/g, '-').replace(/\//g, '_')
+  let at: number
+  try { at = await cloud.giveAccess(clientId, hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)))) } catch (e) { throw linkError(e) }
+  const c = ui.store.data.clients[clientId]!
+  ui.store.put('clients', { ...c, link: { k, at: typeof at === 'number' ? at : Date.now() } })
+  return linkUrl(k)
+}
+export async function takeLink(clientId: string) {
+  if (!cloud || !ui.store.owner) throw new Error('Najpierw zaloguj się i włącz kopię w chmurze.')
+  let at: number
+  try { at = await cloud.takeAccess(clientId) } catch (e) { throw linkError(e) }
+  ui.store.put('clients', { ...ui.store.data.clients[clientId]!, link: { at: typeof at === 'number' ? at : Date.now() } })
+}
+function linkError(e: unknown) {
+  const c = e as CloudError
+  if (c.kind === 'offline') return new Error('Brak internetu. Link działa dopiero po zapisaniu w chmurze, spróbuj za chwilę.')
+  if (c.kind === 'login') return new Error('Zaloguj się ponownie w „Dane i konto”.')
+  if (/nie ma takiego/.test(c.message)) return new Error('Ta osoba nie jest jeszcze zapisana w chmurze. Spróbuj za chwilę.')
+  return new Error('Nie udało się. Spróbuj ponownie.')
+}
+export const canLink = () => !!cloud && !!ui.store.owner

@@ -7,6 +7,7 @@ import { ExerciseList, openForm } from './exercises'
 import { ClientProgress, Overview, Side, Summary } from './desk'
 import { alive, fmtGoal, history, letters, sessionText, setCount, uid, whyText } from './logic'
 import { AfterCard, Injuries, useKept } from './injury'
+import { Access } from './dostep'
 import { NewPlanSheet, PlanView, start, Templates, TemplateSheet } from './plan'
 import { Store } from './store'
 import type { ProfileField } from './types'
@@ -144,12 +145,13 @@ function ClientView({ id }: { id: string }) {
           <div class="stk">
             {ready.map((p) => (
               <div class="it" key={p.id}><button class="o" onClick={() => start(id, p)}>
-                <span class="lt grey">{p.name}</span><span><b>{p.title || p.name}</b><small>Ćwiczenia: {p.blocks.reduce((a, b) => a + b.items.length, 0)}</small></span><b class="go sm">Start</b>
+                <span class="lt grey">{p.name}</span><span><b>{p.title || p.name}</b><small>Ćwiczenia: {p.blocks.reduce((a, b) => a + b.items.length, 0)}{p.sentAt ? ' · wysłany' : ''}</small></span><b class="go sm">Start</b>
               </button><button class="ar" aria-label={`Zmień trening: ${p.title || p.name}`} onClick={() => ui.go({ v: 'plan', id: p.id })}>✎</button></div>))}
             <div class="two"><button class="btn" onClick={() => ui.open(() => <NewPlanSheet client={id} />)}>Ułóż trening</button>
               <button class="btn s fit" onClick={() => start(id, null)}>Pusty trening</button></div>
           </div></>}
         <div class="pf"><Profile id={id} /></div>
+        <Access id={id} />
         <div class="bar"><h2>Historia</h2>{!!hist.length && <button class="chip" onClick={() => ui.go({ v: 'sum', id })}>Podsumowanie dla AI</button>}</div>
         {hist.length ? <div class="stk">{hist.map((s) => (
           <button class="row sm" key={s.id} onClick={() => ui.go({ v: 'sess', id: s.id })}><span class="lt grey">{s.name.slice(0, 4)}</span><span><b>{s.title || s.name}</b><small>{when(s.startedAt, s.approx)} · serie: {setCount(s)}</small></span><span class="go">›</span></button>

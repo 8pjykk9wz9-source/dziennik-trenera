@@ -1,3 +1,4 @@
+import { SendBox } from './dostep'
 import { useState } from 'preact/hooks'
 import { hue } from './cats'
 import { Grip, type Slot } from './drag'
@@ -174,6 +175,7 @@ export function PlanView({ id }: { id: string }) {
           ) })}</div>
         </section>
         <div class="rail">
+          {client && <SendBox id={id} />}
           {client && <Hints id={id} client={client} />}
           {client && !!n && <button class="btn s" onClick={() => ui.open(() => <TemplateSheet from={plan(id)} />)}>Zapisz też jako plan</button>}
           <Danger label={client ? 'Usuń trening' : 'Usuń plan'} onConfirm={() => { ui.store.remove('plans', id); leave() }} />
@@ -212,7 +214,7 @@ function ItemEdit({ id, i, j }: { id: string; i: number; j: number }) {
   const openSwap = () => ui.open(() => <Sheet title="Zamień na"><ExerciseList onPick={swap} onNew={(x) => openForm(x, true, swap)} extra={(x) => fmtSets(lastSets(ui.store.data, client, x.id, x), x)} /></Sheet>)
   return (
     <Sheet title={e.name}>
-      <label><span class="lab">Uwaga</span><input maxLength={120} placeholder="np. tempo, pauza, guma" value={t.note} onInput={(x) => item({ note: x.currentTarget.value })} /></label>
+      <label><span class="lab">{client ? 'Uwaga · widzi ją podopieczny, gdy wyślesz trening' : 'Uwaga'}</span><input maxLength={120} placeholder="np. tempo, pauza, guma" value={t.note} onInput={(x) => item({ note: x.currentTarget.value })} /></label>
       <div><span class="lab">Część treningu</span><Chips options={[['pre', 'pre'], ['main', 'main']]} value={b.section} onPick={(s) => { if (s !== b.section) act(setSection(plan(id), i, s)) }} /></div>
       <button class="btn" onClick={() => ui.close()}>Gotowe</button>
       <button class="btn s" onClick={openSwap}>Zamień na inne ćwiczenie</button>

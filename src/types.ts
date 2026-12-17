@@ -25,6 +25,8 @@ export interface Check { at: number; ok?: boolean; note?: string; noteAt?: numbe
 /** note: stała notatka o osobie, np. kontuzje i ograniczenia. */
 export interface Client extends Doc { name: string; hue: number; note: string; phone?: string; email?: string; goal?: string
   injuries?: Injury[]
+  /** Osobisty link podopiecznego. Bez k: dostęp odebrany. at: kiedy dany albo odebrany. */
+  link?: { k?: string; at: number }
   /** Kiedy zmieniono dane pole. Dzięki temu dopiski z dwóch urządzeń się nie kasują. */
   edited?: Partial<Record<ProfileField, number>>
 }
@@ -34,7 +36,10 @@ export type ProfileField = typeof PROFILE[number]
 export interface PlanItem { exId: string; amount: Range | null; secs?: number; load: Range | null; goal?: number; note: string }
 export interface Block<T> { section: string; sets: Range; rest: number; items: T[] }
 /** Z clientId: trening przygotowany dla jednej osoby. Bez niego: plan, czyli szablon dla każdego, bez ciężarów. Nazwą planu jest title. */
-export interface Plan extends Doc { clientId?: string; name: string; title: string; order: number; blocks: Block<PlanItem>[] }
+export interface Plan extends Doc { clientId?: string; name: string; title: string; order: number; blocks: Block<PlanItem>[]
+  /** Kiedy trener wysłał trening podopiecznemu. Bez tego podopieczny go nie widzi. */
+  sentAt?: number
+}
 
 /** amount 0 to seria niewykonana, a why mówi dlaczego. */
 export interface SetRec { why?: string; id: string; amount: number; secs?: number; weight: number | null; rir?: number; at: number; by: string }

@@ -3,10 +3,14 @@ import { VitePWA } from 'vite-plugin-pwa'
 import pkg from './package.json' with { type: 'json' }
 
 export default defineConfig({
+  // Druga strona: widok podopiecznego pod /p/.
+  build: { rollupOptions: { input: { main: 'index.html', podopieczny: 'p/index.html' } } },
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   plugins: [
     VitePWA({
       registerType: 'prompt',
+      // Adresy podopiecznego mają własną stronę, nie stronę trenera.
+      workbox: { navigateFallbackDenylist: [/^\/p(\/|$)/] },
       includeAssets: ['apple-touch-icon.png'],
       manifest: {
         name: 'Dziennik trenera',
@@ -24,5 +28,10 @@ export default defineConfig({
         ],
       },
     }),
+    // Strona podopiecznego bez manifestu: inaczej ikona na ekranie otwierałaby stronę trenera bez klucza.
+    { name: 'bez-manifestu', enforce: 'post', generateBundle: { order: 'post', handler(_, bundle) {
+      const p = bundle['p/index.html']
+      if (p && p.type === 'asset') p.source = String(p.source).replace(/<link rel="manifest"[^>]*>/, '')
+    } } },
   ],
 })

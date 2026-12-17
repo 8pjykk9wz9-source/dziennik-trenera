@@ -1,0 +1,68 @@
+// Osobisty link podopiecznego w silniku Safari: node test/e2e-podopieczny.mjs <plik z danymi> [folder na zrzuty]
+import { execSync, spawn } from 'node:child_process'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import assert from 'node:assert/strict'
+import { devices, webkit } from 'playwright'
+import { cloud, PASS } from './chmura.mjs'
+const SHIFT = Number(process.env.PORT_SHIFT ?? 0), PORT = 4297 + SHIFT, URL0 = `http://localhost:${PORT}`
+const [file, shots] = process.argv.slice(2), out = mkdtempSync(join(tmpdir(), 'dziennik-www-'))
+const c = await cloud(4298 + SHIFT), mail = 'trener@example.test'
+execSync(`npx vite build --outDir "${out}" --emptyOutDir`, { env: { ...process.env, VITE_CLOUD_URL: c.url, VITE_CLOUD_KEY: 'klucz' }, stdio: 'ignore' })
+const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort', '--outDir', out], { stdio: 'ignore', detached: true })
+const { defaultBrowserType: _, ...phone } = devices['iPhone 14'], errors = []
+const open = async (url) => {
+  const ctx = await webkit.launchPersistentContext(mkdtempSync(join(tmpdir(), 'dziennik-')), { ...phone }), page = ctx.pages()[0] ?? await ctx.newPage()
+  // Zamiast okna udostępniania: zapamiętaj link.
+  await page.addInitScript(() => { Object.defineProperty(navigator, 'share', { value: undefined }); Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.__link = t } } }) })
+  page.on('pageerror', (e) => errors.push(String(e))); page.setDefaultTimeout(8000)
+  for (let i = 0; ; i++) try { await page.goto(url); break } catch (e) { if (i > 20) throw e; await new Promise((r) => setTimeout(r, 300)) }
+  return { ctx, page, btn: (name) => page.getByRole('button', { name, exact: true }), shot: (n) => shots && page.screenshot({ path: join(shots, n + '.png') }) }
+}
+try {
+  const t = await open(URL0 + '/')
+  await t.btn('Wczytaj dane z pliku').click(); await t.page.locator('input[type=file]').setInputFiles(file); await t.page.getByText(/Wczytano pozycje/).waitFor(); await t.btn('Zamknij').click()
+  // bez logowania nie da się dać dostępu
+  await t.page.locator('.row:has(.av)', { hasText: 'Ania' }).click()
+  await t.page.getByText('Link do treningów działa po zalogowaniu').waitFor()
+  await t.btn('Wróć').click()
+  await t.btn('Zaloguj się i włącz kopię w chmurze').click()
+  await t.page.getByLabel('E-mail').fill(mail); await t.page.getByLabel('Hasło', { exact: true }).fill(PASS); await t.btn('Zaloguj').click()
+  await t.page.getByText('Wszystko zapisane w chmurze').waitFor()
+  // dostęp i trening
+  await t.page.locator('.row:has(.av)', { hasText: 'Ania' }).click()
+  await t.btn('Daj dostęp przez link').click(); await t.page.getByText(/Link działa od/).waitFor()
+  await t.btn('Wyślij link').click(); const link = await t.page.evaluate(() => window.__link)
+  assert.match(link, new RegExp(`^${URL0}/p/#[\\w-]{30,}$`)); await t.shot('p1-dostep')
+  await t.btn('Ułóż trening').click(); await t.page.locator('.sheet .row').first().click()
+  if (await t.btn('Rozumiem').count()) await t.btn('Rozumiem').click()
+  const exName = (await t.page.locator('.plan .it b').first().textContent()).trim()
+  await t.btn('Wyślij podopiecznemu').click(); await t.page.getByText(/Wysłany /).waitFor(); await t.shot('p2-wyslany')
+  // nazwa i opis dla podopiecznego
+  await t.btn('Wróć').click(); await t.btn('Wróć').click(); await t.btn('Ćwiczenia').click()
+  await t.page.getByPlaceholder(/Szukaj/).fill(exName); await t.page.locator('.row', { hasText: exName }).first().click()
+  await t.page.getByLabel('Nazwa dla podopiecznego').fill('Ćwiczenie po ludzku'); await t.page.getByLabel('Opis dla podopiecznego').fill('Plecy proste, ruch powoli.')
+  await t.btn('Zapisz').click(); await t.btn('Podopieczni').click(); await t.page.getByText('Wszystko zapisane w chmurze').waitFor()
+  // podopieczny
+  const p = await open(link)
+  await p.page.getByText('Cześć, Ania').waitFor(); await p.shot('p3-lista')
+  await p.page.locator('.row').first().click(); await p.page.getByText('Ćwiczenie po ludzku').waitFor(); await p.page.getByText('Plecy proste, ruch powoli.').waitFor(); await p.shot('p4-trening')
+  const body = await p.page.locator('body').textContent()
+  for (const secret of ['Prawe kolano', '600 111 222', 'ania@example.com', 'Lubi poranne', exName === 'Ćwiczenie po ludzku' ? 'x' : exName]) assert.ok(!body.includes(secret), `podopieczny widzi: ${secret}`)
+  // bez internetu: zapisane treningi
+  c.state.down = true; await p.page.reload(); await p.page.getByText(/Bez internetu. Pokazuję treningi/).waitFor(); c.state.down = false
+  // ikona na ekranie: ten sam adres bez kotwicy też działa (klucz zapamiętany)
+  await p.page.goto(URL0 + '/p/'); await p.page.getByText('Cześć, Ania').waitFor()
+  // cofnięcie wysłania
+  await t.page.locator('.row:has(.av)', { hasText: 'Ania' }).click(); await t.page.getByRole('button', { name: /Zmień trening/ }).first().click()
+  await t.btn('Cofnij wysłanie').click(); await t.btn('Wróć').click(); await t.page.waitForTimeout(2500)
+  await p.page.reload(); await p.page.getByText('Nowy trening pojawi się tu').waitFor()
+  // odebranie dostępu
+  await t.btn('Odbierz dostęp').click(); await t.page.getByRole('button', { name: /Na pewno/ }).click(); await t.btn('Daj dostęp przez link').waitFor()
+  await p.page.reload(); await p.page.getByText('Ten link już nie działa').waitFor(); await p.shot('p5-odebrany')
+  // zły link
+  const q = await open(URL0 + '/p/#zgadywany-klucz-zgadywany-klucz'); await q.page.getByText('Ten link już nie działa').waitFor()
+  assert.deepEqual(errors, []); console.log('OK: osobisty link podopiecznego')
+  await Promise.all([t.ctx.close(), p.ctx.close(), q.ctx.close()])
+} catch (e) { console.error('BŁĄD', e); process.exitCode = 1 } finally { process.kill(-server.pid); await c.close() }

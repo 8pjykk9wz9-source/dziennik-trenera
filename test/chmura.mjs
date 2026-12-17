@@ -27,10 +27,14 @@ export async function cloud(port = 0, emails = ['trener@example.test', 'inny@exa
     if (path.endsWith('grant_type=password')) return body.password === PASS && users[body.email] ? [200, login(body.email)] : [400, { msg: 'Invalid login credentials' }]
     if (path.startsWith('/auth/v1/token')) { const e = refresh.get(body.refresh_token); refresh.delete(body.refresh_token); return e ? [200, login(e)] : [400, { msg: 'Invalid Refresh Token' }] }
     if (path.startsWith('/auth/v1/logout')) { access.delete(auth); return [204, null] }
-    const sub = access.get(auth)
-    if (!sub) return [401, { message: 'JWT expired' }]
-    const q = path === '/rest/v1/rpc/push' ? ['select public.push($1) r', [JSON.stringify(body.docs)]] : ['select public.pull($1, $2) r', [body.after, body.lim]]
-    try { return [200, (await as(sub, (tx) => tx.query(...q))).rows[0].r] } catch (e) { return [400, { message: e.message }] }
+    const sub = auth ? access.get(auth) : null
+    if (auth && !sub) return [401, { message: 'JWT expired' }]
+    const fn = path.match(/^\/rest\/v1\/rpc\/(\w+)$/)?.[1]
+    if (!fn) return [404, { message: 'nie ma' }]
+    const keys = Object.keys(body), vals = keys.map((k) => (body[k] !== null && typeof body[k] === 'object' ? JSON.stringify(body[k]) : body[k]))
+    // Jak PostgREST: kod błędu z bazy, odmowa dostępu to 401 tylko bez logowania.
+    try { return [200, (await as(sub, (tx) => tx.query(`select public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) r`, vals))).rows[0].r] }
+    catch (e) { return [e.code === '42501' ? (sub ? 403 : 401) : /^28/.test(e.code) ? 403 : e.code === 'P0002' || e.code === '42883' ? 404 : 400, { message: e.message, code: e.code }] }
   }
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*, authorization, apikey, content-type' }
   const server = createServer(async (req, res) => {

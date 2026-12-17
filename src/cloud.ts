@@ -67,5 +67,8 @@ export class Cloud {
     }
   }
   pull(after: number, lim: number): Promise<Remote[]> { return this.rpc('pull', { after, lim }) }
+  /** Osobisty link podopiecznego: w bazie tylko skrót klucza. */
+  giveAccess(client: string, h: string): Promise<number> { return this.rpc('dostep_daj', { client, h }) }
+  takeAccess(client: string): Promise<number> { return this.rpc('dostep_odbierz', { client }) }
   push(docs: { col: Col; base: number; data: Doc }[]): Promise<PushResult[]> { return this.rpc('push', { docs }) }
 }

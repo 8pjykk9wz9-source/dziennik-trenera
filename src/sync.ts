@@ -49,6 +49,7 @@ export function mergeClients(a: Client, b: Client): Client {
   const mine = neu.injuries ?? [], other = old.injuries ?? []
   const injuries: Injury[] = [...mine.map((x) => mergeInjury(x, other.find((q) => q.id === x.id))), ...other.filter((x) => !mine.some((q) => q.id === x.id))]
   if (injuries.length !== mine.length || injuries.some((x, i) => x !== mine[i])) neu = { ...neu, injuries }
+  if ((old.link?.at ?? 0) > (neu.link?.at ?? 0)) neu = { ...neu, link: old.link }
   if (!late.length) return neu
   return { ...neu, ...Object.fromEntries(late.map((f) => [f, old[f]])), edited: { ...neu.edited, ...Object.fromEntries(late.map((f) => [f, old.edited![f]])) } }
 }
