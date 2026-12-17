@@ -52,6 +52,8 @@ export interface Session extends Doc {
   approx?: boolean
   /** Odpowiedzi po treningu. */
   check?: Check
+  /** Kiedy trener obejrzał trening wpisany przez podopiecznego. Bez tego: nowy. */
+  seen?: number
   /** Usunięte serie: bez tego wróciłyby przy łączeniu z wersją z innego urządzenia. */
   gone?: string[]
   /** Wyniki wpisał sam podopieczny przez swój link. */

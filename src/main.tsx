@@ -5,7 +5,7 @@ import { Account, cloudText, CloudStatus, startSync } from './account'
 import { hue } from './cats'
 import { ExerciseList, openForm } from './exercises'
 import { ClientProgress, Overview, Side, Summary } from './desk'
-import { alive, fmtGoal, history, letters, sessionText, setCount, uid, whyText } from './logic'
+import { alive, fmtGoal, history, letters, sessionText, setCount, uid, unseen, whyText } from './logic'
 import { AfterCard, Injuries, useKept } from './injury'
 import { Access } from './dostep'
 import { NewPlanSheet, PlanView, start, Templates, TemplateSheet } from './plan'
@@ -43,7 +43,10 @@ function Home() {
       <header><h1>Podopieczni</h1>{isWide() ? <button class="btn" onClick={() => ui.open(() => <ClientSheet />)}>+ Dodaj podopiecznego</button> : <button class="ic" aria-label="Dane i konto" onClick={() => ui.open(() => <BackupSheet />)}>⋯</button>}</header>
       <main>
         {sw.update && !live.length && <button class="btn" onClick={() => applyUpdate(true)}>Jest nowa wersja. Włącz</button>}
-        {!!live.length && <><h2>Trwa teraz</h2><div class="stk">{live.map((s) => <LiveRow key={s.id} id={s.id} />)}</div><h2>Wszyscy</h2></>}
+        {!!live.length && <><h2>Trwa teraz</h2><div class="stk">{live.map((s) => <LiveRow key={s.id} id={s.id} />)}</div></>}
+        <NewFromClients />
+        <BackupNudge />
+        {(!!live.length || !!unseen(ui.store.data).length) && !!clients.length && <h2>Wszyscy</h2>}
         {!clients.length && <section class="empty"><h2>Nie ma jeszcze podopiecznych</h2><p>Dodaj pierwszą osobę albo wczytaj plik z danymi.</p>
           <button class="btn s" onClick={() => ui.open(() => <BackupSheet />)}>Wczytaj dane z pliku</button></section>}
         {isWide() ? !!clients.length && <Overview /> : <div class="stk">
@@ -59,6 +62,32 @@ function Home() {
     </>
   )
 }
+/** Treningi, które podopieczni zrobili sami, a trener ich jeszcze nie obejrzał. */
+function NewFromClients() {
+  const list = unseen(ui.store.data)
+  if (!list.length) return null
+  return (
+    <section class="stk">
+      <h2>Nowe od podopiecznych</h2>
+      {list.map((s) => { const c = ui.store.data.clients[s.clientId]!, bad = s.check?.ok === false; return (
+        <button class="row" key={s.id} onClick={() => ui.go({ v: 'sess', id: s.id })}>
+          <Avatar name={c.name} h={c.hue} />
+          <span><b>{c.name}: {s.title || s.name}</b><small>{when(s.startedAt)} · serie: {setCount(s)} · {bad ? `Coś było nie tak${s.check?.note ? `: „${s.check.note}”` : ''}` : s.check?.ok ? 'Wszystko OK' : 'bez odpowiedzi o samopoczucie'}</small></span>
+          <span class="go">›</span>
+        </button>) })}
+    </section>
+  )
+}
+const KOPIA = 'kopia-do-pliku'
+const lastFileBackup = () => { try { return Number(localStorage.getItem(KOPIA) ?? 0) } catch { return 0 } }
+const daysAgo = (t: number) => Math.floor((Date.now() - t) / 86400000)
+/** Darmowa chmura nie robi kopii zapasowych: przypominamy o kopii do pliku co dwa tygodnie. */
+function BackupNudge() {
+  const t = lastFileBackup()
+  if (!alive(ui.store.data.sessions).length || (t && daysAgo(t) < 14)) return null
+  return <button class="btn s" onClick={() => ui.open(() => <BackupSheet />)}>{t ? `Ostatnia kopia do pliku ${daysAgo(t)} dni temu. Zapisz nową` : 'Zapisz kopię danych do pliku'}</button>
+}
+
 function ClientSheet() {
   const [name, set] = useState('')
   return (
@@ -108,8 +137,9 @@ function BackupSheet() {
   const input = useRef<HTMLInputElement>(null), [msg, set] = useState('')
   const out = async () => {
     const f = new File([JSON.stringify(ui.store.backup())], `dziennik-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' })
-    if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }) } catch (e) { if ((e as Error).name !== 'AbortError') set('Nie udało się zapisać pliku.') } return }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+    const ok = () => { try { localStorage.setItem(KOPIA, String(Date.now())) } catch { /* tylko przypomnienie */ } set('Kopia zapisana.') }
+    if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); ok() } catch (e) { if ((e as Error).name !== 'AbortError') set('Nie udało się zapisać pliku.') } return }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); ok()
   }
   const load = async (f?: File) => {
     if (!f) return
@@ -121,6 +151,7 @@ function BackupSheet() {
     <Sheet title="Dane i konto">
       <p class="mut">{cloudText()}.{!ui.store.owner && ' Zapisz kopię po treningu.'}</p>
       <button class="btn" onClick={out}>Zapisz kopię do pliku</button>
+      <p class="mut">{lastFileBackup() ? `Ostatnia kopia do pliku: ${when(lastFileBackup())}.` : 'Kopii do pliku jeszcze nie było.'} Plik przechowuj w bezpiecznym miejscu: są w nim dane podopiecznych.</p>
       <button class="btn s" onClick={() => input.current?.click()}>Wczytaj z pliku</button>
       <input ref={input} type="file" accept=".json,application/json" hidden onChange={(e) => { void load(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
       {msg && <p role="status"><b>{msg}</b></p>}
@@ -154,7 +185,7 @@ function ClientView({ id }: { id: string }) {
         <Access id={id} />
         <div class="bar"><h2>Historia</h2>{!!hist.length && <button class="chip" onClick={() => ui.go({ v: 'sum', id })}>Podsumowanie dla AI</button>}</div>
         {hist.length ? <div class="stk">{hist.map((s) => (
-          <button class="row sm" key={s.id} onClick={() => ui.go({ v: 'sess', id: s.id })}><span class="lt grey">{s.name.slice(0, 4)}</span><span><b>{s.title || s.name}</b><small>{when(s.startedAt, s.approx)} · serie: {setCount(s)}{s.from === 'client' ? ' · wpisał podopieczny' : ''}</small></span><span class="go">›</span></button>
+          <button class="row sm" key={s.id} onClick={() => ui.go({ v: 'sess', id: s.id })}><span class="lt grey">{s.name.slice(0, 4)}</span><span><b>{s.title || s.name}</b><small>{when(s.startedAt, s.approx)} · serie: {setCount(s)}{s.from === 'client' ? ' · wpisał podopieczny' : ''} {s.from === 'client' && !s.seen && <span class="new">nowy</span>}</small></span><span class="go">›</span></button>
         ))}</div> : <p class="mut">Pojawi się po pierwszym zakończonym treningu.</p>}
         </div>
       </main>
@@ -165,6 +196,8 @@ function SessionView({ id }: { id: string }) {
   const s = ui.store.data.sessions[id]!, c = ui.store.data.clients[s.clientId], lt = letters(s)
   const back = () => ui.go({ v: 'client', id: s.clientId })
   const copy = async () => { try { await navigator.clipboard.writeText(sessionText(s)); ui.say('Skopiowano. Wklej w notatkach') } catch { ui.say('Nie udało się skopiować') } }
+  // Otwarcie treningu od podopiecznego znaczy: trener go obejrzał.
+  useEffect(() => { const x = ui.store.data.sessions[id]; if (x?.from === 'client' && !x.seen) ui.store.put('sessions', { ...x, seen: Date.now() }) }, [id])
   return (
     <>
       <header><button class="ic" onClick={back} aria-label="Wróć">‹</button><Name text={`${s.name} · ${c?.name ?? '?'}`} /></header>

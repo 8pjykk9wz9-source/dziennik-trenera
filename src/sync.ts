@@ -27,6 +27,8 @@ export function mergeSessions(a: Session, b: Session): Session {
   const out: Session = { ...neu, blocks, endedAt }
   if (old.check) out.check = neu.check ? mergeCheck(neu.check, old.check) : old.check
   if (gone.size) out.gone = [...gone]; else delete out.gone
+  // Obejrzany na jednym urządzeniu: obejrzany wszędzie. Nowsza wersja od podopiecznego znowu jest nowa.
+  if (neu.clientV === old.clientV && (neu.seen || old.seen)) out.seen = Math.max(neu.seen ?? 0, old.seen ?? 0)
   return endedAt ? { ...out, cur: null, rest: null, watch: null } : out
 }
 /** Z dwóch ankiet zostaje późniejsza wersja każdej odpowiedzi z osobna. */

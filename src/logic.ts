@@ -467,6 +467,35 @@ export function fromClient(data: Data, raw: ClientResult, now: number): Session 
   s = closeCheck(data, s)
   // Odpowiedzi o bólu, które trener zaznaczył sam, zostają.
   if (old?.check?.pains.some((p) => p.pain !== undefined) && s.check) s = { ...s, check: { ...s.check, pains: old.check.pains } }
-  if (old && JSON.stringify({ ...old, updatedAt: 0 }) === JSON.stringify({ ...s, updatedAt: 0 })) return null
+  if (old && JSON.stringify({ ...old, updatedAt: 0, seen: 0 }) === JSON.stringify({ ...s, updatedAt: 0, seen: 0 })) return null
   return s
+}
+
+/** Treningi wpisane przez podopiecznych, których trener jeszcze nie obejrzał. */
+export const unseen = (data: Data, now = Date.now()) => alive(data.sessions).filter((s) => s.from === 'client' && s.endedAt > now - 14 * 86400000 && !s.seen && data.clients[s.clientId] && !data.clients[s.clientId]!.deleted).sort((a, b) => b.startedAt - a.startedAt)
+
+/** Ostatnie wykonanie ćwiczenia przez tę osobę, razem z celem, jaki wtedy był. */
+function lastItem(data: Data, clientId: string, exId: string, ex: ExConfig): { t: SessionItem; b: Block<SessionItem>; twice: boolean } | null {
+  const past = alive(data.sessions).filter((s) => s.clientId === clientId && s.endedAt).sort((a, b) => b.startedAt - a.startedAt)
+  for (const s of past) for (const b of s.blocks) for (const t of b.items) {
+    if (t.exId === exId && t.sets.length && t.ex.measure === ex.measure && t.ex.weight === ex.weight && t.ex.unit === ex.unit)
+      return { t, b, twice: s.blocks.flatMap((x) => x.items).filter((x) => x.exId === exId).length > 1 }
+  }
+  return null
+}
+/** Podpowiedź progresji: ostatnio każda seria dobiła do górnej granicy celu przy tym samym ciężarze, więc ciężar o krok wyżej.
+ *  Tylko podpowiedź: trener ją przyjmuje albo nie. Null, gdy nie ma czego podpowiedzieć albo plan już ma ten ciężar. */
+export function nextLoad(data: Data, clientId: string, t: PlanItem, e: ExConfig): { from: number; to: number; amount: number } | null {
+  if (!clientId || e.weight === 'none' || !e.step) return null
+  const found = lastItem(data, clientId, t.exId, e)
+  // To samo ćwiczenie dwa razy (np. rozgrzewka i seria główna): nie wiadomo, które porównać.
+  if (!found || found.twice) return null
+  const last = found.t, goal = last.amount?.max
+  if (!goal || (t.amount && t.amount.max > goal)) return null // trener już podniósł cel powtórzeń
+  const sets = last.sets, w = sets.map((x) => x.weight)
+  if (sets.length < found.b.sets.min || sets.some((x) => x.amount <= 0 || x.weight === null) || new Set(w).size !== 1) return null
+  if (!sets.every((x) => x.amount >= goal)) return null
+  const from = w[0]!, to = Math.round((from + e.step) * 100) / 100
+  if (t.load && t.load.max !== from) return null // inny ciężar w planie, np. celowo lżej
+  return { from, to, amount: goal }
 }

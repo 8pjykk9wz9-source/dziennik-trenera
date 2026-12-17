@@ -140,3 +140,5 @@ td{padding:8px 12px;border-bottom:1px solid var(--pl2);height:64px}td small{disp
 .pod .how{margin:0;padding-left:20px;display:grid;gap:4px}.pod small.how{color:var(--ink)}
 .pod .now .chip,.pod .card .chip{min-height:40px}
 .pod footer .btn{width:100%}
+.val.up{color:#0b6b35}.val.up::before{background:#d6f5e0}
+.row .new{background:#d6f5e0;color:#0b6b35;border-radius:8px;padding:1px 6px;font-size:12px;font-weight:650}

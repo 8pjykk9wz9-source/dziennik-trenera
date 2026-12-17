@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks'
 import { hue } from './cats'
 import { Grip, type Slot } from './drag'
 import { ExerciseList, openForm, openMany } from './exercises'
-import { addToPlan, dropItem, editBlock, editItem, fmtSets, fmtWeight, history, joinPrev, lastSets, letters, moveBlock, moveItem, newPlan, newTemplate, nf, norm, range, removeItem, setSection, side, splitItem, stale, startSession, templates, unitOf, usedWeights } from './logic'
+import { addToPlan, dropItem, editBlock, editItem, fmtSets, fmtWeight, history, joinPrev, lastSets, letters, moveBlock, moveItem, newPlan, newTemplate, nextLoad, nf, norm, range, removeItem, setSection, side, splitItem, stale, startSession, templates, unitOf, usedWeights } from './logic'
 import { Pick } from './pick'
 import { Icon, TipsButton, TipsCard, type Tip } from './tips'
 import type { Exercise, Plan, PlanItem, Range, Session, SetRec } from './types'
@@ -154,6 +154,7 @@ export function PlanView({ id }: { id: string }) {
                 {multi && <div class="sup num">{grip(`superseria ${lt[i]}, ${b.section}`, i, null)}<span>Superseria {lt[i]}</span>{sets(i)}{rest(i)}</div>}
                 {b.items.map((t, j) => { const e = ui.store.data.exercises[t.exId]; if (!e) return null
                   const last = lastSets(ui.store.data, client, e.id, e), prev = tells(last, t, e) && `ostatnio ${fmtSets(last, e)}`, same = !!last.length && !prev && 'jak ostatnio'
+                  const up = client ? nextLoad(ui.store.data, client, t, e) : null
                   return (
                     <div class="it" key={t.exId + j} {...(multi && { 'data-drag': '' })}>
                       {grip(e.name, i, j)}
@@ -166,6 +167,8 @@ export function PlanView({ id }: { id: string }) {
                         <button class={`val${t.amount ? '' : ' no'}`} aria-label={`Cel: ${e.name}`} onClick={() => pickItem(i, j, 'amount')}>{t.amount ? `${range(t.amount)} ${e.measure === 'repsTime' ? '×' : unitOf(e)}${side(e)}` : '+ cel'}</button>
                         {e.measure === 'repsTime' && <button class="val" aria-label={`Czas powtórzenia: ${e.name}`} onClick={() => pickItem(i, j, 'secs')}>{nf(t.secs ?? 5)} s</button>}
                         {client && e.weight !== 'none' && <button class={`val${t.load ? '' : ' no'}`} aria-label={`Ciężar: ${e.name}`} onClick={() => pickItem(i, j, 'load')}>{t.load ? fmtWeight(range(t.load), e) : '+ ciężar'}</button>}
+                        {up && <button class="val up" aria-label={`Podpowiedź: ${e.name}, ${fmtWeight(nf(up.to), e)}. Stuknij, żeby przyjąć`} title={`Ostatnio wszystkie serie po ${nf(up.amount)} przy ${fmtWeight(nf(up.from), e)}`}
+                          onClick={() => change(editItem(plan(id), i, j, { load: { min: up.to, max: up.to } }), `${e.name}: ${fmtWeight(nf(up.to), e)}`)}>↑ {fmtWeight(nf(up.to), e)}?</button>}
                         {!multi && rest(i)}{multi && same && <small class="same">{same}</small>}
                       </div>
                       <button class="ar x" aria-label={`Usuń: ${e.name}`} onClick={() => change(removeItem(plan(id), i, j), `Usunięto: ${e.name}`)}>×</button>
@@ -176,6 +179,7 @@ export function PlanView({ id }: { id: string }) {
         </section>
         <div class="rail">
           {client && <SendBox id={id} />}
+          {client && <Ups id={id} client={client} />}
           {client && <Hints id={id} client={client} />}
           {client && !!n && <button class="btn s" onClick={() => ui.open(() => <TemplateSheet from={plan(id)} />)}>Zapisz też jako plan</button>}
           <Danger label={client ? 'Usuń trening' : 'Usuń plan'} onConfirm={() => { ui.store.remove('plans', id); leave() }} />
@@ -188,6 +192,28 @@ export function PlanView({ id }: { id: string }) {
 
 const HINTS = 'dziennik-podpowiedzi'
 const hintsOn = () => { try { return localStorage.getItem(HINTS) !== 'nie' } catch { return true } }
+/** Podpowiedzi progresji dla całego treningu naraz. Każdą można też przyjąć osobno przy ćwiczeniu. */
+function Ups({ id, client }: { id: string; client: string }) {
+  const ups = (p: Plan) => p.blocks.flatMap((b, i) => b.items.flatMap((t, j) => {
+    const e = ui.store.data.exercises[t.exId], up = e && nextLoad(ui.store.data, client, t, e)
+    return up && e ? [{ i, j, e, up }] : []
+  }))
+  const list = ups(plan(id))
+  if (!list.length) return null
+  const all = () => {
+    const before = plan(id), now = ups(before)
+    put(now.reduce((q, x) => editItem(q, x.i, x.j, { load: { min: x.up.to, max: x.up.to } }), before))
+    ui.say(`Podniesiono ciężar: ${now.length}`, () => put({ ...plan(id), blocks: before.blocks }))
+  }
+  return (
+    <section class="stk">
+      <h2>Czas dołożyć</h2>
+      <p class="mut">Ostatnio we wszystkich seriach górna granica celu. Przy ćwiczeniu stuknij ↑, żeby przyjąć jedną podpowiedź.</p>
+      {list.map((x) => <p class="mut" key={`${x.i}.${x.j}`}><b>{x.e.name}</b>: {fmtWeight(nf(x.up.from), x.e)} → {fmtWeight(nf(x.up.to), x.e)}</p>)}
+      {list.length > 1 && <button class="btn s" onClick={all}>Przyjmij wszystkie ({list.length})</button>}
+    </section>
+  )
+}
 function Hints({ id, client }: { id: string; client: string }) {
   const [on, set] = useState(hintsOn), p = plan(id)
   const list = stale(ui.store.data, client, Date.now(), p.blocks.flatMap((b) => b.items.map((t) => t.exId)))

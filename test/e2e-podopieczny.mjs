@@ -74,17 +74,27 @@ try {
   await p.page.getByRole('heading', { name: 'Zrobione' }).waitFor(); await p.page.waitForTimeout(1500); await p.shot('p9-zrobione')
   // trener widzi wyniki w historii
   await t.page.reload(); await t.page.getByText('Wszystko zapisane w chmurze').or(t.page.getByText('Dziennik trenera')).first().waitFor()
-  await t.page.locator('.row:has(.av)', { hasText: 'Ania' }).click()
-  await t.page.getByText(/wpisał podopieczny/).waitFor({ timeout: 20000 }); await t.page.getByText(/wpisał podopieczny/).first().click()
+  await t.page.getByRole('heading', { name: 'Nowe od podopiecznych' }).waitFor({ timeout: 20000 }); await t.page.getByText(/Coś było nie tak: „Bolało lewe kolano”/).waitFor(); await t.shot('p9b-nowe')
+  await t.page.getByText(/Coś było nie tak: „Bolało lewe kolano”/).click()
   await t.page.getByText('Wyniki wpisał podopieczny').waitFor(); await t.page.getByText(/Bolało lewe kolano/).waitFor(); await t.shot('p10-trener')
   const clientSets = async () => (await c.docs(mail)).filter((d) => d.col === 'sessions' && d.data.from === 'client').flatMap((d) => d.data.blocks.flatMap((b) => b.items.flatMap((x) => x.sets))).length
   for (let i = 0; i < 40 && await clientSets() < 2; i++) await t.page.waitForTimeout(250)
   assert.equal((await c.docs(mail)).filter((d) => d.col === 'sessions' && d.data.from === 'client').flatMap((d) => d.data.blocks.flatMap((b) => b.items.flatMap((x) => x.sets))).length, 2)
-  await t.btn('Wróć').click(); await t.btn('Wróć').click()
-  // drugi trening: wysłanie i cofnięcie
+  await t.btn('Wróć').click(); await t.page.getByText(/wpisał podopieczny/).first().waitFor(); assert.equal(await t.page.locator('.new').count(), 0); await t.btn('Wróć').click()
+  await t.page.getByRole('heading', { name: 'Podopieczni' }).waitFor(); assert.equal(await t.page.getByRole('heading', { name: 'Nowe od podopiecznych' }).count(), 0)
+  // drugi trening na podstawie treningu podopiecznego: podpowiedź progresji
   await t.page.locator('.row:has(.av)', { hasText: 'Ania' }).click()
   await t.btn('Ułóż trening').click(); await t.page.locator('.sheet .row').first().click()
   if (await t.btn('Rozumiem').count()) await t.btn('Rozumiem').click()
+  await t.page.getByRole('heading', { name: 'Czas dołożyć' }).waitFor(); await t.shot('p11-progresja')
+  // Trap bar: podopieczny zrobił 2 z 3 serii, więc bez podpowiedzi
+  assert.equal(await t.page.getByRole('button', { name: /^Podpowiedź: Trap bar deadlift/ }).count(), 0)
+  const hints = t.page.getByRole('button', { name: /^Podpowiedź: .*Stuknij, żeby przyjąć$/ }), before = await hints.count()
+  const [, hintEx, val] = /^Podpowiedź: (.+), (\d+(?:,\d+)?) /.exec(await hints.first().getAttribute('aria-label'))
+  await hints.first().click(); await t.page.waitForTimeout(300); assert.equal(await hints.count(), before - 1)
+  await t.page.getByRole('button', { name: `Ciężar: ${hintEx}` }).filter({ hasText: val }).waitFor()
+  await t.btn(/^Przyjmij wszystkie/).click(); await t.page.waitForTimeout(300); assert.equal(await t.page.getByRole('button', { name: /^Podpowiedź:/ }).count(), 0); await t.shot('p12-przyjete')
+  await t.btn('Cofnij').click(); await t.page.getByRole('button', { name: /^Podpowiedź:/ }).first().waitFor()
   await t.btn('Wyślij podopiecznemu').click(); await t.btn('Wróć').click(); await t.page.waitForTimeout(2500)
   await p.page.reload(); await p.page.getByRole('heading', { name: 'Do zrobienia' }).waitFor(); assert.equal(await p.page.getByText('Nowy trening pojawi się tu').count(), 0)
   await t.page.getByRole('button', { name: /Zmień trening/ }).first().click()

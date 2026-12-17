@@ -284,3 +284,51 @@ describe('wyniki od podopiecznego: ochrona', () => {
     expect(fromClient(d, { ...base, id: 'w-trener1' }, 20)).toBeNull()
   })
 })
+
+describe('podpowiedź progresji', () => {
+  it('ciężar o krok wyżej tylko, gdy wszystkie serie dobiły do górnej granicy przy tym samym ciężarze', async () => {
+    const { nextLoad, unseen } = await import('../src/logic')
+    const { data, ex } = await import('./fixtures')
+    const d = data(), e = ex('a')
+    const sess = (sets: [number, number | null][], id = 's1', at = 10) => ({ id, updatedAt: 1, clientId: 'k', planId: 'p', name: '#1', title: '', startedAt: at, endedAt: at + 1, cur: null, rest: null, watch: null,
+      blocks: [{ section: 'main', sets: { min: 2, max: 2 }, rest: 90, items: [{ id: 'i', exId: 'a', ex: e, amount: { min: 8, max: 12 }, load: null, note: '', sets: sets.map(([amount, weight], n) => ({ id: `x${n}`, amount, weight, at, by: 't' })) }] }] })
+    const item = { exId: 'a', amount: { min: 8, max: 12 }, load: { min: 70, max: 70 }, note: '' }
+    d.sessions.s1 = sess([[12, 70], [12, 70]]) as never
+    expect(nextLoad(d, 'k', item, e)).toEqual({ from: 70, to: 72.5, amount: 12 })
+    expect(nextLoad(d, 'k', { ...item, load: { min: 72.5, max: 72.5 } }, e)).toBeNull()
+    d.sessions.s1 = sess([[12, 70], [11, 70]]) as never
+    expect(nextLoad(d, 'k', item, e)).toBeNull()
+    d.sessions.s1 = sess([[12, 70], [12, 67.5]]) as never
+    expect(nextLoad(d, 'k', item, e)).toBeNull()
+    expect(nextLoad(d, 'k', item, { ...e, weight: 'none' })).toBeNull()
+    d.sessions.s2 = { ...sess([[12, 70], [12, 70]], 's2', 20), from: 'client' } as never
+    expect(unseen(d, 100).map((s) => s.id)).toEqual(['s2'])
+    d.sessions.s2 = { ...d.sessions.s2!, seen: 30 }
+    expect(unseen(d, 100)).toEqual([])
+  })
+})
+
+describe('podpowiedź progresji: ostrożnie', () => {
+  it('bez podpowiedzi przy niepełnym treningu, wyższym celu, lżejszym planie i ćwiczeniu dwa razy', async () => {
+    const { nextLoad } = await import('../src/logic')
+    const { data, ex } = await import('./fixtures')
+    const d = data(), e = ex('a')
+    const it_ = (sets: number, id: string) => ({ id, exId: 'a', ex: e, amount: { min: 8, max: 12 }, load: null, note: '', sets: Array.from({ length: sets }, (_, n) => ({ id: `${id}${n}`, amount: 12, weight: 70, at: 1, by: 't' })) })
+    const sess = (blocks: object[]) => ({ id: 's', updatedAt: 1, clientId: 'k', planId: 'p', name: '#1', title: '', startedAt: 1, endedAt: 2, cur: null, rest: null, watch: null, blocks })
+    const item = { exId: 'a', amount: { min: 8, max: 12 }, load: null, note: '' }
+    d.sessions.s = sess([{ section: 'main', sets: { min: 3, max: 3 }, rest: 90, items: [it_(1, 'x')] }]) as never
+    expect(nextLoad(d, 'k', item, e)).toBeNull()
+    d.sessions.s = sess([{ section: 'main', sets: { min: 2, max: 2 }, rest: 90, items: [it_(2, 'x')] }]) as never
+    expect(nextLoad(d, 'k', item, e)?.to).toBe(72.5)
+    expect(nextLoad(d, 'k', { ...item, amount: { min: 12, max: 15 } }, e)).toBeNull()
+    expect(nextLoad(d, 'k', { ...item, load: { min: 60, max: 60 } }, e)).toBeNull()
+    d.sessions.s = sess([{ section: 'pre', sets: { min: 2, max: 2 }, rest: 90, items: [it_(2, 'x')] }, { section: 'main', sets: { min: 2, max: 2 }, rest: 90, items: [it_(2, 'y')] }]) as never
+    expect(nextLoad(d, 'k', item, e)).toBeNull()
+  })
+  it('obejrzany trening zostaje obejrzany po synchronizacji, nowsza wersja od podopiecznego znów jest nowa', async () => {
+    const { mergeSessions } = await import('../src/sync')
+    const base = { id: 's', updatedAt: 1, clientId: 'k', planId: 'p', name: '#1', title: '', startedAt: 1, endedAt: 2, cur: null, rest: null, watch: null, blocks: [], from: 'client' as const, clientV: 'a' }
+    expect(mergeSessions({ ...base, updatedAt: 5 }, { ...base, updatedAt: 3, seen: 3 }).seen).toBe(3)
+    expect(mergeSessions({ ...base, updatedAt: 5, clientV: 'b' }, { ...base, updatedAt: 3, seen: 3 }).seen).toBeUndefined()
+  })
+})
