@@ -12,12 +12,13 @@ export interface ExConfig {
 }
 /** cat: klucz partii startowej albo własna nazwa. wasCats: partie, których nazwę trener zmienił. */
 export interface Exercise extends Doc, ExConfig { aliases: string[]; wasCats?: string[] }
-/** Pytamy tylko o aktywne. at: ostatnia zmiana, changed: zmiana statusu. gone: usunięta, odpowiedzi zostają w treningach. */
+/** Pytamy tylko o aktywne. at: ostatnia zmiana, changed: zmiana statusu, named: zmiana opisu. gone: usunięta, odpowiedzi zostają w treningach. */
 export type InjuryStatus = 'active' | 'watch' | 'done'
-export interface Injury { id: string; text: string; since: number; status: InjuryStatus; changed: number; at: number; gone?: boolean }
+export interface Injury { id: string; text: string; since: number; status: InjuryStatus; changed: number; at: number; named?: number; gone?: boolean }
 /** Odpowiedź o jedną kontuzję. text i ex to kopie, więc zmiana opisu nie rusza historii. Brak pain znaczy brak odpowiedzi, nie brak bólu. */
-export interface Pain { injury: string; text: string; pain?: boolean; level?: number; vs?: 'better' | 'same' | 'worse'; exId?: string; ex?: string }
-export interface Check { at: number; ok?: boolean; note?: string; pains: Pain[] }
+export interface Pain { injury: string; text: string; pain?: boolean; level?: number; vs?: 'better' | 'same' | 'worse'; exId?: string; ex?: string; at?: number }
+/** Każda odpowiedź ma własny czas (at: ok, noteAt: note), żeby odpowiedzi z dwóch urządzeń się nie kasowały. */
+export interface Check { at: number; ok?: boolean; note?: string; noteAt?: number; pains: Pain[] }
 
 /** note: stała notatka o osobie, np. kontuzje i ograniczenia. */
 export interface Client extends Doc { name: string; hue: number; note: string; phone?: string; email?: string; goal?: string

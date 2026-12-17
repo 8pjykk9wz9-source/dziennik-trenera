@@ -4,7 +4,7 @@ import { Cloud } from '../src/cloud'
 import { addInjury, closeCheck, injuriesOf, setPain, addExercise, finish, logSet, removeSet, startSession } from '../src/logic'
 import { Store } from '../src/store'
 import { mergeClients, mergeSessions, Sync } from '../src/sync'
-import type { Session } from '../src/types'
+import type { Client, Session } from '../src/types'
 import { PASS, cloud } from './chmura.mjs'
 import { data, ex } from './fixtures'
 
@@ -49,6 +49,17 @@ it('kontuzje i odpowiedzi z dwóch urządzeń się nie kasują', async () => {
   a.store.put('sessions', setPain(a.store.data.sessions[id]!, { injury: 'bark', text: 'bark', pain: true, level: 3 }, 50)); await new Promise((r) => setTimeout(r, 5))
   b.store.put('sessions', finish(closeCheck(b.store.data, b.store.data.sessions[id]!), Date.now())); await a.sync.run(); await b.sync.run(); await a.sync.run()
   for (const s of [a.store, b.store]) expect(s.data.sessions[id]!.check!.pains[0]!.level).toBe(3)
+})
+it('ankieta wypełniona po trochu na dwóch urządzeniach łączy się po odpowiedzi', () => {
+  const base = { id: 's', updatedAt: 1, clientId: 'k', blocks: [], startedAt: 1, endedAt: 0 } as unknown as Session
+  const a = { ...setPain(base, { injury: 'kolano', text: 'kolano', pain: true, level: 7 }, 10), updatedAt: 10 }
+  const b0 = setPain(base, { injury: 'bark', text: 'bark', pain: false }, 20), b = { ...b0, updatedAt: 30, endedAt: 30, check: { ...b0.check!, at: 25, ok: true, pains: [...b0.check!.pains, { injury: 'kolano', text: 'kolano' }] } }
+  for (const m of [mergeSessions(a, b), mergeSessions(b, a)]) { expect(m.check!.ok).toBe(true); expect(Object.fromEntries(m.check!.pains.map((p) => [p.injury, p.pain]))).toEqual({ bark: false, kolano: true }) }
+  // odznaczenie omyłki jest późniejsze, więc wygrywa
+  expect(mergeSessions({ ...setPain(a, { injury: 'kolano', text: 'kolano' }, 40), updatedAt: 40 }, b).check!.pains.find((p) => p.injury === 'kolano')!.pain).toBe(undefined)
+  const inj = { id: 'x', text: 'bark', since: 0, status: 'active' as const, changed: 0, at: 0 }, c = (x: object, updatedAt: number) => ({ id: 'k', updatedAt, name: 'X', hue: 1, note: '', injuries: [{ ...inj, ...x }] }) as Client
+  const done = c({ status: 'done', changed: 5, at: 5 }, 5), named = c({ text: 'lewy bark', named: 9, at: 9 }, 9)
+  for (const m of [mergeClients(done, named), mergeClients(named, done)]) expect(m.injuries![0]).toMatchObject({ status: 'done', text: 'lewy bark' })
 })
 it('bez internetu zapisuje dalej, a po powrocie dosyła, także po zamknięciu aplikacji', async () => {
   const e = await fresh(), a = await phone(e), id = fill(a.store); await a.sync.run()

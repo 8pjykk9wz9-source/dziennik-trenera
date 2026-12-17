@@ -1,6 +1,6 @@
 import { CloudError, type PushResult, type Remote } from './cloud'
 import type { Store } from './store'
-import { PROFILE, type Block, type Client, type Col, type Doc, type Injury, type Session, type SessionItem } from './types'
+import { PROFILE, type Block, type Check, type Client, type Col, type Doc, type Injury, type Session, type SessionItem } from './types'
 
 /** Łączy dwie wersje treningu. Seria zapisana na dowolnym urządzeniu zostaje, chyba że ktoś ją usunął. */
 export function mergeSessions(a: Session, b: Session): Session {
@@ -25,17 +25,29 @@ export function mergeSessions(a: Session, b: Session): Session {
     if (home) home.items.push(...items); else blocks.push({ ...x, items })
   }
   const out: Session = { ...neu, blocks, endedAt }
-  if (old.check && old.check.at > (neu.check?.at ?? -1)) out.check = old.check
+  if (old.check) out.check = neu.check ? mergeCheck(neu.check, old.check) : old.check
   if (gone.size) out.gone = [...gone]; else delete out.gone
   return endedAt ? { ...out, cur: null, rest: null, watch: null } : out
+}
+/** Z dwóch ankiet zostaje późniejsza wersja każdej odpowiedzi z osobna. */
+function mergeCheck(a: Check, b: Check): Check {
+  const ok = b.at > a.at ? b : a, note = (b.noteAt ?? 0) > (a.noteAt ?? 0) ? b : a
+  return { ...a, at: ok.at, ok: ok.ok, note: note.note, noteAt: note.noteAt, pains: [
+    ...a.pains.map((x) => b.pains.find((q) => q.injury === x.injury && (q.at ?? 0) > (x.at ?? 0)) ?? x),
+    ...b.pains.filter((x) => !a.pains.some((q) => q.injury === x.injury))] }
+}
+/** Status i opis kontuzji mają własny czas zmiany. Usunięcie jest ostateczne. */
+function mergeInjury(x: Injury, y?: Injury): Injury {
+  if (!y) return x
+  const st = y.changed > x.changed ? y : x, nm = (y.named ?? 0) > (x.named ?? 0) ? y : x, at = Math.max(x.at, y.at), gone = x.gone || y.gone
+  return st === x && nm === x && at === x.at && gone === x.gone ? x : { ...x, status: st.status, changed: st.changed, text: nm.text, ...(nm.named && { named: nm.named }), at, ...(gone && { gone }) }
 }
 /** Łączy dwie wersje profilu pole po polu: wygrywa późniejsza zmiana danego pola. */
 export function mergeClients(a: Client, b: Client): Client {
   let [neu, old] = a.updatedAt >= b.updatedAt ? [a, b] : [b, a]
   const late = PROFILE.filter((f) => (old.edited?.[f] ?? 0) > (neu.edited?.[f] ?? 0))
-  // Kontuzje łączymy osobno: każda w swojej późniejszej wersji.
   const mine = neu.injuries ?? [], other = old.injuries ?? []
-  const injuries: Injury[] = [...mine.map((x) => other.find((q) => q.id === x.id && q.at > x.at) ?? x), ...other.filter((x) => !mine.some((q) => q.id === x.id))]
+  const injuries: Injury[] = [...mine.map((x) => mergeInjury(x, other.find((q) => q.id === x.id))), ...other.filter((x) => !mine.some((q) => q.id === x.id))]
   if (injuries.length !== mine.length || injuries.some((x, i) => x !== mine[i])) neu = { ...neu, injuries }
   if (!late.length) return neu
   return { ...neu, ...Object.fromEntries(late.map((f) => [f, old[f]])), edited: { ...neu.edited, ...Object.fromEntries(late.map((f) => [f, old.edited![f]])) } }

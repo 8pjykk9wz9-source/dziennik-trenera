@@ -331,16 +331,17 @@ export const injuriesOf = (c?: Client): Injury[] => {
   return (c?.injuries ?? []).filter((x) => !x.gone).sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || b.since - a.since)
 }
 export const addInjury = (c: Client, x: Injury): Client => ({ ...c, injuries: [...(c.injuries ?? []).filter((q) => q.id !== x.id), x] })
-/** O co pytać przy tym treningu: aktywne kontuzje, które już wtedy były, oraz te z zapisaną odpowiedzią. */
+/** O co pytać przy tym treningu: aktywne kontuzje, które już wtedy były, potem inne z zapisaną odpowiedzią. Odpowiedź nie zmienia kolejności, bo następne stuknięcie trafiłoby w inną kontuzję. */
 export function askPains(data: Data, s: Session): Pain[] {
   const own = s.check?.pains ?? [], end = s.endedAt || Infinity
-  return [...own, ...injuriesOf(data.clients[s.clientId]).filter((x) => x.status === 'active' && x.since <= end && !own.some((p) => p.injury === x.id)).map((x) => ({ injury: x.id, text: x.text }))]
+  const now = injuriesOf(data.clients[s.clientId]).filter((x) => x.status === 'active' && (x.since <= end || own.some((p) => p.injury === x.id)))
+  return [...now.map((x) => own.find((p) => p.injury === x.id) ?? { injury: x.id, text: x.text }), ...own.filter((p) => !now.some((x) => x.id === p.injury))]
 }
-export function setPain(s: Session, p: Pain, at: number): Session {
-  const pains = s.check?.pains ?? []
-  return { ...s, check: { ...s.check, at, pains: pains.some((x) => x.injury === p.injury) ? pains.map((x) => (x.injury === p.injury ? p : x)) : [...pains, p] } }
+export function setPain(s: Session, answer: Pain, at: number): Session {
+  const pains = s.check?.pains ?? [], p = { ...answer, at }
+  return { ...s, check: { at: 0, ...s.check, pains: pains.some((x) => x.injury === p.injury) ? pains.map((x) => (x.injury === p.injury ? p : x)) : [...pains, p] } }
 }
-/** Na koniec treningu zapisuje też pytania bez odpowiedzi, żeby było widać, że ktoś ich nie udzielił. at 0: nie może wygrać z prawdziwą odpowiedzią z innego urządzenia. */
+/** Na koniec treningu zapisuje też pytania bez odpowiedzi, żeby było widać, że ktoś ich nie udzielił. Bez czasu, więc nie wygrają z prawdziwą odpowiedzią z innego urządzenia. */
 export function closeCheck(data: Data, s: Session): Session {
   const pains = askPains(data, s)
   return s.check || pains.length ? { ...s, check: { at: 0, ...s.check, pains } } : s

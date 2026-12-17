@@ -73,7 +73,7 @@ nav button{flex:1;border-radius:11px;font-weight:600;font-size:15px;text-align:c
 .segs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--pl);border-radius:14px;padding:3px}.segs button{border-radius:11px;text-align:center;font-weight:620;font-size:13px;letter-spacing:-.02em;white-space:nowrap}.segs [aria-pressed=true]{background:light-dark(#fff,#3a3a40);box-shadow:0 1px 4px #0003}
 .val{background:var(--pl2);border-radius:12px;padding:0 12px;font-weight:620;font-size:15px;white-space:nowrap;flex:none}.val.no{color:var(--mut)}
 .lab{font-size:14px;color:var(--mut);margin-bottom:6px;display:block}
-.toast{pointer-events:none;position:fixed;left:0;right:0;margin:auto;width:max-content;max-width:min(94%,560px);top:calc(env(safe-area-inset-top) + var(--top,0px) + 8px);box-shadow:0 4px 18px #0004;background:var(--ink);color:var(--bg);border-radius:24px;padding:2px 8px 2px 18px;display:flex;align-items:center;gap:12px;z-index:6;font-weight:560;font-size:15px;min-height:48px}.toast span{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.25}.toast button{pointer-events:auto;padding:0 14px;font-weight:750;text-decoration:underline}
+.toast{flex-direction:row-reverse;position:fixed;left:0;right:0;margin:auto;width:max-content;max-width:min(94%,560px);top:calc(env(safe-area-inset-top) + var(--top,0px) + 8px);box-shadow:0 4px 18px #0004;background:var(--ink);color:var(--bg);border-radius:24px;padding:2px 18px 2px 8px;display:flex;align-items:center;gap:12px;z-index:6;font-weight:560;font-size:15px;min-height:48px}.toast span{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.25}.toast button{flex:none;padding:0 14px;font-weight:750;text-decoration:underline}
 .rail{display:flex;flex-direction:column;gap:14px}.rail>*{flex:none}
 .ar{width:44px;align-self:stretch;flex:none;text-align:center;font-size:20px;font-weight:650;border-radius:12px}.it .ar:last-child{margin-right:6px}
 .it .o>span:nth-child(2){flex:1}.it .o small{display:block}
@@ -93,7 +93,7 @@ nav button{flex:1;border-radius:11px;font-weight:600;font-size:15px;text-align:c
 /* Pojedyncze ćwiczenie ma w rzędzie także serie i przerwę, więc rząd dostaje całą szerokość ramki. */
 .plan .one .it{grid-template-areas:"g o x" "v v v"}.plan .one .vals{padding:0 10px;gap:0 5px}
 .plan .val{position:relative;isolation:isolate;background:none;min-width:44px;padding:0 10px;text-align:center}.plan .val::before{content:"";position:absolute;inset:5px 0;z-index:-1;background:var(--pl2);border-radius:11px}
-.plan .one .val{padding:0 8px;font-size:14px}
+.plan .same{align-self:center}.plan .one .val{padding:0 8px;font-size:14px}
 .plan .sup{display:flex;align-items:center;gap:6px;padding-right:10px;font-size:14px;font-weight:620}.plan .sup span{flex:1;margin-left:-6px}
 .plan .it.drag{background:var(--pl);border-radius:18px;border-color:transparent}.plan .box.drag{box-shadow:0 6px 22px #0003}.plan .box.drag .it{box-shadow:none}
 .ico{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.val .ico{width:15px;height:15px;margin:-2px 3px 0 -3px;vertical-align:middle;color:var(--mut)}

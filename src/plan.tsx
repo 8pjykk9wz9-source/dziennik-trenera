@@ -152,20 +152,20 @@ export function PlanView({ id }: { id: string }) {
               <div class={`box${multi ? '' : ' one'}`} data-drag>
                 {multi && <div class="sup num">{grip(`superseria ${lt[i]}, ${b.section}`, i, null)}<span>Superseria {lt[i]}</span>{sets(i)}{rest(i)}</div>}
                 {b.items.map((t, j) => { const e = ui.store.data.exercises[t.exId]; if (!e) return null
-                  const last = lastSets(ui.store.data, client, e.id, e), prev = tells(last, t, e) && `ostatnio ${fmtSets(last, e)}`
+                  const last = lastSets(ui.store.data, client, e.id, e), prev = tells(last, t, e) && `ostatnio ${fmtSets(last, e)}`, same = !!last.length && !prev && 'jak ostatnio'
                   return (
                     <div class="it" key={t.exId + j} {...(multi && { 'data-drag': '' })}>
                       {grip(e.name, i, j)}
                       <button class="o" onClick={() => ui.open(() => <ItemEdit id={id} i={i} j={j} />)}>
                         <span class="lt c" style={H(hue(e.cat))}>{lt[i]}{j + 1}</span>
-                        <span><b>{e.name}</b>{(t.note || prev) && <small>{[t.note, prev].filter(Boolean).join(' · ')}</small>}</span>
+                        <span><b>{e.name}</b>{(t.note || prev || (!multi && same)) && <small>{[t.note, prev, !multi && same].filter(Boolean).join(' · ')}</small>}</span>
                       </button>
                       <div class="vals num">
                         {!multi && sets(i)}
                         <button class={`val${t.amount ? '' : ' no'}`} aria-label={`Cel: ${e.name}`} onClick={() => pickItem(i, j, 'amount')}>{t.amount ? `${range(t.amount)} ${e.measure === 'repsTime' ? '×' : unitOf(e)}${side(e)}` : '+ cel'}</button>
                         {e.measure === 'repsTime' && <button class="val" aria-label={`Czas powtórzenia: ${e.name}`} onClick={() => pickItem(i, j, 'secs')}>{nf(t.secs ?? 5)} s</button>}
                         {client && e.weight !== 'none' && <button class={`val${t.load ? '' : ' no'}`} aria-label={`Ciężar: ${e.name}`} onClick={() => pickItem(i, j, 'load')}>{t.load ? fmtWeight(range(t.load), e) : '+ ciężar'}</button>}
-                        {!multi && rest(i)}
+                        {!multi && rest(i)}{multi && same && <small class="same">{same}</small>}
                       </div>
                       <button class="ar x" aria-label={`Usuń: ${e.name}`} onClick={() => change(removeItem(plan(id), i, j), `Usunięto: ${e.name}`)}>×</button>
                     </div>) })}

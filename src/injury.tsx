@@ -20,20 +20,27 @@ export function useKept(start: string, keep: (v: string) => void): [string, (v: 
 /** Pytania po treningu. Każda odpowiedź zapisuje się od razu, a brak odpowiedzi zostaje brakiem. */
 export function CheckForm({ id }: { id: string }) {
   const s = session(id), check = s.check, pains = askPains(ui.store.data, s)
-  const up = (p: Partial<Check>) => { const now = session(id); save({ ...now, check: { pains: [], ...now.check, ...p, at: Date.now() } }) }
+  const up = (p: Partial<Check>) => { const now = session(id); save({ ...now, check: { at: 0, pains: [], ...now.check, ...p } }) }
+  // Szybkie drugie stuknięcie nie może odznaczyć odpowiedzi ani, gdy okno właśnie zmieniło wysokość, trafić w inne pytanie.
+  const tapped = useRef({ at: 0, key: '', moves: false })
+  const tap = (key: string, moves: boolean, fn: () => void) => {
+    const l = tapped.current, at = Date.now()
+    if (at - l.at < 450 && (l.moves || l.key === key)) return
+    tapped.current = { at, key, moves }; fn()
+  }
   const pain = (p: Pain) => save(setPain(session(id), p, Date.now()))
   const items = [...new Map(s.blocks.flatMap((b) => b.items).filter((t) => t.sets.length).map((t) => [t.exId, t.ex.name]))]
   const report = () => {
     const text = check?.note?.trim(); if (!text) return
     const x: Injury = { id: uid(), text, since: s.endedAt || Date.now(), status: 'active', changed: Date.now(), at: Date.now() }
-    putInjury(s.clientId, x); up({ note: '' }); pain({ injury: x.id, text, pain: true })
+    putInjury(s.clientId, x); up({ note: '', noteAt: Date.now() }); pain({ injury: x.id, text })
   }
   return (
     <>
-      <div class="ask"><div class="yn"><b>Czy wszystko OK?</b><Chips options={[[1, 'Tak'], [0, 'Nie']]} value={check?.ok === undefined ? -1 : check.ok ? 1 : 0} onPick={(v) => up({ ok: v === 1 })} /></div>
+      <div class="ask"><div class="yn"><b>Czy wszystko OK?</b><Chips options={[[1, 'Tak'], [0, 'Nie']]} value={check?.ok === undefined ? -1 : check.ok ? 1 : 0} onPick={(v) => tap(`ok${v}`, true, () => up({ ok: check?.ok === (v === 1) ? undefined : v === 1, at: Date.now() }))} /></div>
         {check?.ok === false && <>
-          <textarea rows={2} aria-label="Co było nie tak" placeholder="Co było nie tak?" value={check.note ?? ''} onInput={(e) => up({ note: e.currentTarget.value })} />
-          {!!check.note?.trim() && <button class="btn s" onClick={report}>Zapisz to jako kontuzję</button>}
+          <textarea rows={2} aria-label="Co było nie tak" placeholder="Co było nie tak?" value={check.note ?? ''} onInput={(e) => up({ note: e.currentTarget.value, noteAt: Date.now() })} />
+          {!!check.note?.trim() && <button class="btn s" onClick={() => { tapped.current = { at: Date.now(), key: '', moves: true }; report() }}>Zapisz to jako kontuzję</button>}
         </>}</div>
       {pains.map((p) => {
         const last = painsOf(ui.store.data, s.clientId, p.injury).find((x) => x.s.id !== id && x.s.startedAt < s.startedAt && x.p.pain !== undefined)
@@ -41,12 +48,12 @@ export function CheckForm({ id }: { id: string }) {
           <div class="ask" key={p.injury} role="group" aria-label={`Kontuzja: ${p.text}`}>
             <b>{p.text}</b><small>{last ? `Ostatnio ${painText(last.p)} · ${when(last.s.startedAt, last.s.approx)}` : 'Pierwsze pytanie o tę kontuzję'}</small>
             <div class="yn"><span>Czy pojawił się ból?</span>
-            <Chips options={[[0, 'Nie'], [1, 'Tak']]} value={p.pain === undefined ? -1 : p.pain ? 1 : 0} onPick={(v) => pain(v ? { ...p, pain: true } : { injury: p.injury, text: p.text, pain: false })} /></div>
+            <Chips options={[[0, 'Nie'], [1, 'Tak']]} value={p.pain === undefined ? -1 : p.pain ? 1 : 0} onPick={(v) => tap(`${p.injury}${v}`, !!v || !!p.pain, () => pain({ injury: p.injury, text: p.text, pain: p.pain === !!v ? undefined : !!v }))} /></div>
             {p.pain && <>
               <span class="lab">Jak mocno, od 1 do 10</span>
-              <div class="grid num">{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <button key={n} aria-pressed={p.level === n} onClick={() => pain({ ...p, level: n })}>{nf(n)}</button>)}</div>
+              <div class="grid num">{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <button key={n} aria-pressed={p.level === n} onClick={() => tap(`${p.injury}n${n}`, false, () => pain({ ...p, level: p.level === n ? undefined : n }))}>{nf(n)}</button>)}</div>
               <span class="lab">W porównaniu z ostatnim razem</span>
-              <Chips options={[['better', 'Lepiej'], ['same', 'Tak samo'], ['worse', 'Gorzej']] as [NonNullable<Pain['vs']>, string][]} value={p.vs as NonNullable<Pain['vs']>} onPick={(vs) => pain({ ...p, vs })} />
+              <Chips options={[['better', 'Lepiej'], ['same', 'Tak samo'], ['worse', 'Gorzej']] as [NonNullable<Pain['vs']>, string][]} value={p.vs as NonNullable<Pain['vs']>} onPick={(vs) => tap(`${p.injury}${vs}`, false, () => pain({ ...p, vs: p.vs === vs ? undefined : vs }))} />
               <label><span class="lab">Przy którym ćwiczeniu (opcjonalnie)</span>
                 <select value={p.exId ?? ''} onChange={(e) => { const exId = e.currentTarget.value, ex = items.find((x) => x[0] === exId)?.[1]; pain({ ...p, exId: exId || undefined, ex }) }}>
                   <option value="">Nie wiem albo ogólnie</option>{items.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
@@ -90,7 +97,7 @@ function InjurySheet({ id, injury }: { id: string; injury?: string }) {
   const x = injury ? injuriesOf(client(id)).find((q) => q.id === injury) : undefined, [text, setText] = useState('')
   const now = () => client(id).injuries?.find((q) => q.id === injury)
   const up = (p: Partial<Injury>) => { const q = now(); if (q && !q.gone) putInjury(id, { ...q, ...p, at: Date.now() }) }
-  const [name, setName, flush] = useKept(x?.text ?? '', (v) => up({ text: v }))
+  const [name, setName, flush] = useKept(x?.text ?? '', (v) => up({ text: v, named: Date.now() }))
   if (!injury) return (
     <Sheet title="Nowa kontuzja">
       <form class="stk" onSubmit={(e) => { e.preventDefault(); if (!text.trim()) return; putInjury(id, { id: uid(), text: text.trim(), since: Date.now(), status: 'active', changed: Date.now(), at: Date.now() }); ui.close() }}>
