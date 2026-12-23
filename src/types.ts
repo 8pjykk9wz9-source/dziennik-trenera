@@ -1,7 +1,10 @@
 export type Measure = 'reps' | 'time' | 'repsTime' | 'distance'
 export type WeightKind = 'none' | 'total' | 'perHand' | 'added'
 export interface Range { min: number; max: number }
-export interface Doc { id: string; updatedAt: number; deleted?: boolean }
+export interface Doc { id: string; updatedAt: number; deleted?: boolean
+  /** Usunięte przez „Cofnij import”: skrót treści, którą dodał import. Gdy ktoś ją zmienił na innym urządzeniu, dokument wraca. */
+  undo?: string
+}
 
 /** Ustawienia ćwiczenia, które trafiają też jako kopia do treningu. Dzięki temu zmiany w bazie nie ruszają historii. */
 export interface ExConfig {
@@ -57,7 +60,9 @@ export interface Plan extends Doc { clientId?: string; name: string; title: stri
 }
 
 /** amount 0 to seria niewykonana, a why mówi dlaczego. */
-export interface SetRec { why?: string; id: string; amount: number; secs?: number; weight: number | null; rir?: number; at: number; by: string }
+export interface SetRec { why?: string;
+  /** Część wyniku pochodzi z planu, a nie z notatek: pokazujemy, ale nie jest dowodem, że ktoś tyle zrobił. */
+  est?: true; id: string; amount: number; secs?: number; weight: number | null; rir?: number; at: number; by: string }
 /** note: uwaga z planu, comment: uwaga trenera z tego treningu. */
 export interface SessionItem extends PlanItem { id: string; ex: ExConfig; sets: SetRec[]; comment?: string }
 export interface Session extends Doc {

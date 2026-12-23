@@ -3,9 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 import sample from '../docs/import/przyklad.json'
 import prompt from '../docs/import/POLECENIE-DLA-CLAUDE.md?raw'
 import notes from './import/notatki-zmyslone.json'
-import { join, separate, tidy, usage, visible } from '../src/baza'
-import { analyzeNow, build, fates, isImport, namesakes, readImport, revert, times, type Built, type Choices, type FileWorkout, type ImportFile } from '../src/importer'
-import { canon, fmtSets, lastSets, mainOf, progress, sessionText } from '../src/logic'
+import { join, readAliases, separate, tidy, usage, visible } from '../src/baza'
+import { analyzeNow, build, fates, isImport, namesakes, readImport, revert, times, willFill, type Built, type Choices, type FileWorkout, type ImportFile } from '../src/importer'
+import { claim, forget, past, remember } from '../src/importy'
+import { canon, editSet, fmtSets, lastSets, mainOf, nextLoad, progress, sessionText } from '../src/logic'
 import { mergeDocs } from '../src/sync'
 import { Store } from '../src/store'
 import type { Col, Data, Doc, Exercise } from '../src/types'
@@ -225,4 +226,70 @@ it('zmyślone notatki przerobione według polecenia: w historii jest dokładnie 
     B1 hollow body: 10 pow."
   `)
   expect(visible(d).filter((e) => /bench|hollow|pulldown|iso/i.test(e.name)).map((e) => e.id).sort()).toEqual(['db', 'hb', 'iso', 'ng'])
+})
+
+describe('poprawki po przeglądzie', () => {
+  const old = (name: string, at: number, approx = false): Data['sessions'][string] => ({ id: `s${name}`, updatedAt: 1, clientId: 'k', planId: '', name, title: '', startedAt: at, endedAt: at + 3600e3, ...(approx && { approx }), cur: null, rest: null, watch: null, blocks: [] })
+  const order = (list: [string, string?][], have: ReturnType<typeof old>[]) => { const w = list.map(([name, date]) => ({ name, title: '', date: date ?? '', approx: false, items: [] })) as FileWorkout[], t = times(w, have, NOW); return [...w.map((x, i) => ({ n: x.name, t: t[i]! })), ...have.map((s) => ({ n: `${s.name}!`, t: s.startedAt }))].sort((a, b) => a.t - b.t).map((x) => x.n) }
+  const dec = (d: number, h = 18) => new Date(2026, 11, d, h).getTime()
+  it('sam miesiąc albo rok: kolejność według numerów treningów, które już są', () => {
+    for (const date of ['2026-12', '2026']) expect(order([['#19', date], ['#20', date]], [old('#21', dec(5))])).toEqual(['#19', '#20', '#21!'])
+    expect(order([['#22', '2026-12']], [old('#21', dec(5))])).toEqual(['#21!', '#22']); expect(order([['#19', '2026-12'], ['#22', '2026-12']], [old('#18', dec(2)), old('#21', dec(5)), old('#23', dec(9))])).toEqual(['#18!', '#19', '#21!', '#22', '#23!'])
+    expect(order([['#19', '2026-12']], [old('#20', dec(1, 7))])).toEqual(['#19', '#20!']); expect(order([['#19', '2026-11']], [old('#20', dec(5))])).toEqual(['#19', '#20!'])
+  })
+  it('bez numerów przybliżony trening staje przed pierwszym prawdziwym w tym czasie', () => {
+    expect(order([['góra', '2026-12'], ['dół', '2026-12']], [old('Trening 1', dec(5)), old('Trening 2', dec(8))])).toEqual(['góra', 'dół', 'Trening 1!', 'Trening 2!']); expect(order([['#7', '2026-12']], [old('Trening 1', dec(5))])).toEqual(['#7', 'Trening 1!'])
+    expect(order([['#19'], ['#20']], [old('#21', dec(5))])).toEqual(['#19', '#20', '#21!']); expect(order([['#1', '2026-05'], ['#2'], ['#3', '2026-12']], [old('#4', dec(5))])).toEqual(['#1', '#2', '#3', '#4!'])
+  })
+  it('osoba ze zmienionym imieniem: pytanie zamiast duplikatu', () => {
+    const d = base(), j = one('A', {}); load(d, j); const c = Object.values(d.clients)[0]!, p = read(j).people[0]!; d.clients[c.id] = { ...c, name: 'Ada Kowalska' }; expect(namesakes(d, p).map((x) => x.id)).toEqual([c.id]); expect(load(d, j).docs).toEqual([]); expect(live(d).clients).toBe(1)
+    const k = base(); k.clients.k = { id: 'k', updatedAt: 1, name: 'Ada', hue: 0, note: '' }; load(k, j); k.clients.k = { ...k.clients.k, name: 'Ada K' }; expect(namesakes(k, p).map((x) => x.id)).toEqual(['k'])
+  })
+  it('znaki, których baza w chmurze nie przyjmie, znikają, a za długie pola są błędem', () => {
+    const r = readImport(F([E('Bench\u0000 press \ud83d', { aliases: ['wyc\u0001isk \udc00'], clientDescription: 'Opis 💪' })], [{ name: 'A\u0000da', workouts: [W('#1', [T('Bench press', { remark: 'ok\u0000' })])] }]), NOW); expect(r.errors).toEqual([]); expect(r.file!.exercises[0]).toMatchObject({ name: 'Bench press', aliases: ['wycisk'], how: 'Opis 💪' }); expect(JSON.stringify(r.file)).not.toMatch(/\\u0000|\\ud/i)
+    expect(errs(F([E('A', { aliases: ['x'.repeat(121)] })]))[0]).toMatch(/za długa/); expect(errs(F([E('A', { aliases: Array.from({ length: 51 }, (_, i) => `a${i}`) })]))[0]).toMatch(/najwyżej 50/)
+  })
+  it('trening większy, niż przyjmie chmura, nie zostaje zapisany', () => { const d = base(), f = read(F([E('A')], [{ name: 'Ada', workouts: [W('#1', Array.from({ length: 1200 }, () => T('A', { remark: 'x'.repeat(1000) })))] }])); expect(() => build(d, analyzeNow(d, f), { answers: {}, people: ['new'], twins: false }, NOW)).toThrow(/Ada › #1.*za duż/) })
+  it('bardzo długi tekst nie wiesza sprawdzania', () => { const t = performance.now(), n = 200000; for (const p of [{ remark: 'a'.repeat(n) }, { remark: '1 '.repeat(n) }, { planned: { weight: `1${' '.repeat(n)}x` } }, { ['x'.repeat(n)]: 1 }]) { const e = errs(one('A', {}, p)); expect(e.length).toBeGreaterThan(0); expect(e.join().length).toBeLessThan(2000) } expect(performance.now() - t).toBeLessThan(500) })
+  it('czas powtórzenia z planu jest oznaczony, a zapisane zero przy ciężarze dodanym zostaje zerem', () => {
+    const d = base(); load(d, F([E('Hold', { measure: 'repsTime', weight: 'none' }), E('Dip', { weight: 'added' }), E('B')], [{ name: 'Ada', workouts: [W('#1', [T('Hold', { planned: { amount: 4, seconds: 3 }, sets: [{ amount: 4 }] }), T('Hold', { sets: [{ amount: 4, seconds: 5 }] }), T('Dip', { planned: { weight: 10 }, sets: [{ amount: 5, weight: 0 }] }), T('B', { sets: [{ amount: 5, weight: 0 }] })])] }]))
+    const [a, b, c, e] = items(d); expect(a!.comment).toBe('czas powtórzenia z planu'); expect(b!.comment).toBe(undefined); expect(c!.sets[0]!.weight).toBe(0); expect(e!.sets[0]!.weight).toBe(null)
+  })
+  it('wynik uzupełniony z planu nie jest dowodem na większy ciężar, dopóki trener go nie poprawi', () => {
+    for (const [set, up] of [[{ weight: 60 }, false], [{ amount: 6 }, false], [{ amount: 6, weight: 60 }, true]] as const) {
+      const d = base(); load(d, F([E('A')], [{ name: 'Ada', workouts: [W('#1', [T('A', { planned: { sets: 2, amount: 6, weight: 60 }, sets: [set, set] })])] }])); const s = Object.values(d.sessions)[0]!, t = items(d)[0]!, e = d.exercises[t.exId]!, hint = () => nextLoad(d, s.clientId, { exId: e.id, amount: { min: 6, max: 6 }, load: null, note: '' }, e)
+      expect(!!hint(), JSON.stringify(set)).toBe(up); expect(lastSets(d, s.clientId, e.id, e).map((x) => [x.weight, x.amount])).toEqual([[60, 6], [60, 6]])
+      const copy = mergeDocs('sessions', JSON.parse(JSON.stringify(s)), { ...s, updatedAt: 0 }) as typeof s; expect(copy.blocks[0]!.items[0]!.sets.map((x) => !!x.est)).toEqual([!up, !up])
+      d.sessions[s.id] = t.sets.reduce((x, q) => editSet(x, t.id, q.id, { amount: 6 }), s); expect(hint()).toMatchObject({ to: 62.5 })
+    }
+  })
+  it('cofnięcie drugiego, a potem pierwszego importu niczego nie zostawia', () => {
+    const d = base(), f = (n: string, w: string) => F([E(n)], [{ name: 'Ada', workouts: [W(w, [T(n, { sets: [{ amount: 8 }] })])] }]), x = load(d, f('Zorbacle press', '#1')), j = f('Zorbacel press', '#2'), a = analyzeNow(d, read(j)); expect(a.asks).toHaveLength(1)
+    const y = load(d, j, { answers: { [a.asks[0]!.key]: 'diff' } }); undo(d, y); undo(d, x); expect(live(d)).toEqual({ clients: 0, exercises: 0, sessions: 0 })
+  })
+  it('ćwiczenie z importu, któremu trener zmienił nazwę na inną: pytanie, nie ciche dołączenie', () => {
+    const d = base(), j = one('Bench press', {}); load(d, j); const e = Object.values(d.exercises)[0]!; d.exercises[e.id] = { ...e, name: 'Incline bench press' }; const two = F(j.exercises, [{ name: 'Ada', workouts: [W('#2', [T('Bench press')])] }]), a = analyzeNow(d, read(two))
+    expect(a.asks.map((u) => [u.name, u.ask!.to])).toEqual([['Bench press', e.id]]); expect(a.asks[0]!.ask!.reason).toMatch(/zmieni/)
+    const same = structuredClone(d); load(same, two, { answers: { [a.asks[0]!.key]: 'same' } }); expect(visible(same)).toHaveLength(1); expect(analyzeNow(same, read(two)).asks).toEqual([])
+    load(d, two); const y = Object.values(d.sessions).find((s) => s.name === '#2')!.blocks[0]!.items[0]!.exId; expect(y).not.toBe(e.id); expect(d.exercises[y]!.name).toBe('Bench press'); expect(load(d, two).docs).toEqual([])
+    const own = structuredClone(d); own.exercises = { [e.id]: d.exercises[e.id]!, n: ex('n', { name: 'Bench press' }) }; expect(analyzeNow(own, read(two)).units.map((u) => [u.id, !!u.ask])).toEqual([['n', false]])
+  })
+  it('podgląd mówi, które puste pola istniejących ćwiczeń uzupełni', () => {
+    const d = base(ex('m', { name: 'SL RDL', how: 'Mój' })), a = analyzeNow(d, read(one('Single leg rdl', { clientDescription: 'Z pliku', clientName: 'Martwy ciąg', video: 'example.com/film' }))); expect(willFill(d, a, {})).toEqual([{ id: 'm', fields: ['shown', 'video'] }])
+    const t = base(ex('m', { name: 'Pendlay row' })), q = analyzeNow(t, read(one('Pendley row', { clientName: 'Wiosło' }))), k = q.asks[0]!.key; expect(willFill(t, q, {})).toEqual([]); expect(willFill(t, q, { [k]: 'same' })).toEqual([{ id: 'm', fields: ['shown'] }])
+  })
+  it('wczytanie na miejsce usuniętego treningu zachowuje to, czego nie ma w pliku', () => {
+    const d = base(), j = one('A', {}, { remark: 'z pliku' }); load(d, j); const s = structuredClone(Object.values(d.sessions)[0]!), t = s.blocks[0]!.items[0]!, c = d.clients[s.clientId]!
+    t.sets[0]!.amount = 7; t.sets.push({ id: 'own', amount: 3, weight: 90, at: 5, by: 'trener' }); t.comment = 'moje'; s.check = { at: 1, ok: true, pains: [] }; d.sessions[s.id] = { ...s, deleted: true }; d.clients[c.id] = { ...c, deleted: true, link: { k: 'klucz', at: 3 }, note: 'ważne', injuries: [{ id: 'i', text: 'bark', since: 0, status: 'active', changed: 0, at: 0 }] }
+    load(d, j); const x = d.sessions[s.id]!, y = x.blocks[0]!.items[0]!; expect(x.deleted).toBeFalsy(); expect(y.sets.map((q) => q.amount)).toEqual([7, 3]); expect(y.comment).toBe('z pliku; moje'); expect(x.check).toBeTruthy(); expect(d.clients[c.id]).toMatchObject({ note: 'ważne', link: { k: 'klucz' }, injuries: [{ text: 'bark' }] }); expect(d.clients[c.id]!.deleted).toBeFalsy()
+  })
+  it('po cofnięciu poprawiony plik zastępuje poprzedni, bez podwójnych serii', () => { const d = base(), b = load(d, one('A', {}, { sets: [{ amount: 8, weight: 60 }] })); undo(d, b); load(d, one('A', {}, { sets: [{ amount: 8, weight: 65 }] })); expect(items(d)[0]!.sets.map((s) => s.weight)).toEqual([65]) })
+})
+it('dawne nazwy z przecinkiem nie rozpadają się przy zapisie ustawień', () => {
+  const old = ['DB press, seated', 'wyciskanie', 'a, b, c']; expect(readAliases(old, old.join(', '))).toBe(old); expect(readAliases(old, 'DB press, seated, wyciskanie, a, b, c, nowa')).toEqual([...old, 'nowa']); expect(readAliases(old, 'nowa,DB press,  seated')).toEqual(['nowa', 'DB press, seated']); expect(readAliases(old, 'DB press, wyciskanie')).toEqual(['DB press', 'wyciskanie']); expect(readAliases([], ' x ,, y ')).toEqual(['x', 'y'])
+})
+it('zapamiętane importy należą do konta', () => {
+  const m = new Map<string, string>(), kv = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }, u = (at: number) => ({ at, text: '', clients: [], sessions: [], exercises: [], fills: [], diffs: [] })
+  remember(kv, u(1), null); expect(past(kv, null).map((x) => x.at)).toEqual([1]); expect(past(kv, 'ola').map((x) => x.at)).toEqual([1]) // zalogowanie przejmuje dane z telefonu, więc i import
+  remember(kv, u(2), 'ola'); claim(kv, 'ola'); expect(past(kv, null)).toEqual([]); expect(past(kv, 'jan')).toEqual([]); remember(kv, u(3), 'jan'); forget(kv, 3); expect(past(kv, 'ola').map((x) => x.at)).toEqual([1, 2])
 })

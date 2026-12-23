@@ -1,6 +1,7 @@
 import { CloudError, type PushResult, type Remote } from './cloud'
+import { print, reopen, TOO_BIG, weigh } from './skrot'
 import type { Store } from './store'
-import { PROFILE, type Block, type Check, type Client, type Col, type Doc, type Exercise, type Injury, type Session, type SessionItem } from './types'
+import { PROFILE, type Block, type Check, type Client, type Col, type Data, type Doc, type Exercise, type Injury, type Session, type SessionItem } from './types'
 
 /** Łączy dwie wersje treningu. Seria zapisana na dowolnym urządzeniu zostaje, chyba że ktoś ją usunął. */
 export function mergeSessions(a: Session, b: Session): Session {
@@ -18,8 +19,8 @@ export function mergeSessions(a: Session, b: Session): Session {
   const blocks: Block<SessionItem>[] = neu.blocks.map((x) => ({ ...x, items: x.items.map(join) }))
   const known = new Set(blocks.flatMap((x) => x.items.map((t) => t.id))), endedAt = neu.endedAt || old.endedAt
   for (const x of old.blocks) {
-    // W zakończonym treningu nie ma ćwiczeń bez serii, więc pustych nie przywracamy.
-    const items = x.items.filter((t) => !known.has(t.id)).map((t) => ({ ...t, sets: t.sets.filter((q) => !gone.has(q.id)) })).filter((t) => t.sets.length || !endedAt)
+    // W zakończonym treningu nie ma ćwiczeń bez serii, więc pustych nie przywracamy. Wyjątek: przepisane z notatek mają „Bez wyniku”.
+    const items = x.items.filter((t) => !known.has(t.id)).map((t) => ({ ...t, sets: t.sets.filter((q) => !gone.has(q.id)) })).filter((t) => t.sets.length || !endedAt || t.id.startsWith('imp-s-'))
     if (!items.length) continue
     const home = blocks.find((y) => y.items.some((t) => x.items.some((q) => q.id === t.id)))
     if (home) home.items.push(...items); else blocks.push({ ...x, items })
@@ -61,8 +62,30 @@ export function mergeExercises(a: Exercise, b: Exercise): Exercise {
   for (const [k, t] of Object.entries(old.diff ?? {})) if (Math.abs(t) > Math.abs(diff[k] ?? 0)) diff[k] = t
   return { ...neu, ...((old.linkAt ?? 0) > (neu.linkAt ?? 0) && { into: old.into, base: old.base, took: old.took, linkAt: old.linkAt }), ...((neu.diff || old.diff) && { diff }) }
 }
-export const mergeDocs = (col: Col, a: Doc, b: Doc): Doc =>
+const mergeBoth = (col: Col, a: Doc, b: Doc): Doc =>
   col === 'sessions' ? mergeSessions(a as Session, b as Session) : col === 'clients' ? mergeClients(a as Client, b as Client) : col === 'exercises' ? mergeExercises(a as Exercise, b as Exercise) : a.updatedAt >= b.updatedAt ? a : b
+/** Łączy dwie wersje dokumentu. Cofnięcie importu to nie zwykłe usunięcie: zabiera tylko to, czego nikt nie ruszał.
+ *  - druga wersja zmieniona po imporcie: zostaje, jakby cofnięcia nie było, bez względu na to, co było później,
+ *  - druga wersja usunięta przez trenera: usunięcie jest ostateczne,
+ *  - druga wersja bez zmian: jak zawsze wygrywa późniejsza. */
+export function mergeDocs(col: Col, a: Doc, b: Doc): Doc {
+  if (!!(a.deleted && a.undo) === !!(b.deleted && b.undo)) return mergeBoth(col, a, b)
+  const [out, other] = a.deleted && a.undo ? [a, b] : [b, a]
+  if (other.deleted) return mergeBoth(col, { ...reopen(out), deleted: true }, other)
+  return print(other) !== out.undo ? mergeBoth(col, { ...reopen(out), updatedAt: 0 }, other) : mergeBoth(col, a, b)
+}
+/** Co ma wrócić po cofnięciu importu, gdy są już dane ze wszystkich urządzeń: rzeczy zmienione po imporcie (starsza aplikacja łączy je z usunięciem)
+ *  oraz osoby i ćwiczenia, na które wskazuje istniejący trening lub plan. Nic poza cofnięciem importu nie usuwa osób ani ćwiczeń.
+ *  Każde urządzenie wylicza dokładnie to samo, a nic automatycznie nie usuwa z powrotem, więc wymiana się kończy. */
+export function revive(data: Data): [Col, Doc][] {
+  const out: [Col, Doc][] = [], back = <T extends Doc>(col: Col, d: T): T => { const x = { ...reopen(d), updatedAt: d.updatedAt + 1 }; out.push([col, x]); return x }
+  const changed = (d: Doc) => !!d.deleted && !!d.undo && print(d) !== d.undo
+  const live = [...Object.values(data.sessions).map((s) => (changed(s) ? back('sessions', s) : s)), ...Object.values(data.plans)].filter((x) => !x.deleted)
+  const people = new Set(live.map((x) => x.clientId)), used = new Set(live.flatMap((x) => (x.blocks as Block<{ exId: string }>[]).flatMap((b) => b.items.map((t) => t.exId))))
+  for (const c of Object.values(data.clients)) if (c.deleted && (people.has(c.id) || changed(c))) back('clients', c)
+  for (const e of Object.values(data.exercises)) if (e.deleted && (used.has(e.id) || changed(e))) back('exercises', e)
+  return out
+}
 
 export interface Api {
   readonly session: { user: string } | null
@@ -77,6 +100,7 @@ export class Sync {
   status: Status = 'off'
   private running: Promise<void> | null = null
   private again = false
+  private healed = ''
   private timer: ReturnType<typeof setTimeout> | undefined
   constructor(private store: Store, private api: Api, private changed: () => void = () => {}) {}
 
@@ -100,14 +124,22 @@ export class Sync {
           if (list.length) store.receive(list, list.at(-1)!.seq, mergeDocs)
           if (list.length < PAGE) break
         }
-        for (let tries = 0; store.pending().length && tries < 50; tries++) {
-          const res = await this.api.push(store.pending().slice(0, 50))
+        // Dopiero po pobraniu wszystkiego: w połowie mogłoby jeszcze brakować usunięcia treningu.
+        const rev = () => JSON.stringify(store.rev)
+        if (this.healed !== rev()) { store.saveAll(revive(store.data), true); this.healed = rev() }
+        for (let tries = 0; tries < 50; tries++) {
+          // Dokument, którego baza nie przyjmie, nie może zatrzymać pozostałych.
+          const part: ReturnType<Store['pending']> = []
+          for (const p of store.pending()) { if (part.length === 50) break; if (weigh(p.data) < TOO_BIG) part.push(p) }
+          if (!part.length) break
+          const res = await this.api.push(part)
           if (store.owner !== user) return
           store.receive(res.filter((r): r is Remote & { ok: false } => !r.ok), 0, mergeDocs)
           store.confirm(res.filter((r) => r.ok) as Extract<PushResult, { ok: true }>[])
+          if (res.some((r) => !r.ok)) this.again = true // inne urządzenie właśnie coś wysłało: pobieramy resztę
         }
       } while (this.again)
-      this.set('ok')
+      this.set(store.pending().some((p) => weigh(p.data) >= TOO_BIG) ? 'error' : 'ok')
     } catch (e) {
       const kind = e instanceof CloudError ? e.kind : 'other'
       this.set(kind === 'other' ? 'error' : kind)

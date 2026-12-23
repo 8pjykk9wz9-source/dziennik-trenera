@@ -186,8 +186,9 @@ export function logSet(s: Session, itemId: string, d: Draft, now: number, by = '
   const cur = nextItem(next, at.i, at.j)
   return { ...next, cur, watch: null, rest: cur && roundDone && b.rest ? { end: now + b.rest * 1000, len: b.rest } : s.rest }
 }
+/** Poprawiona seria jest już potwierdzona przez trenera, a nie wzięta z planu. */
 export const editSet = (s: Session, itemId: string, setId: string, patch: Partial<SetRec>) =>
-  mapItem(s, itemId, (t) => ({ ...t, sets: t.sets.map((x) => (x.id === setId ? { ...x, ...patch } : x)) }))
+  mapItem(s, itemId, (t) => ({ ...t, sets: t.sets.map((x) => { if (x.id !== setId) return x; const { est: _, ...own } = x; return { ...own, ...patch } }) }))
 export const removeSet = (s: Session, itemId: string, setId: string) =>
   mapItem({ ...s, gone: [...(s.gone ?? []), setId] }, itemId, (t) => ({ ...t, sets: t.sets.filter((x) => x.id !== setId) }))
 
@@ -586,7 +587,7 @@ export function loadHint(data: Data, clientId: string, t: PlanItem, e: ExConfig)
   const last = found.t, goal = last.amount?.max
   if (!goal || (t.amount && t.amount.max > goal)) return null // trener już podniósł cel powtórzeń
   const sets = last.sets, w = sets.map((x) => x.weight)
-  if (sets.length < found.b.sets.min || sets.some((x) => x.amount <= 0 || x.weight === null) || new Set(w).size !== 1) return null
+  if (sets.length < found.b.sets.min || sets.some((x) => x.amount <= 0 || x.weight === null || x.est) || new Set(w).size !== 1) return null
   if (!sets.every((x) => x.amount >= goal)) return null
   const from = w[0]!, to = Math.round((from + e.step) * 100) / 100
   if (t.load && t.load.max !== from) return null // inny ciężar w planie, np. celowo lżej

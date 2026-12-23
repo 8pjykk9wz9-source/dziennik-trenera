@@ -62,6 +62,15 @@ export function differ(data: Data, a: string, b: string, now: number, undo = fal
 }
 export const isDiffer = (data: Data, a: string, b: string) => ((a < b ? data.exercises[a]?.diff?.[b] : data.exercises[b]?.diff?.[a]) ?? 0) > 0
 
+/** Inne nazwy z pola tekstowego, po przecinku. Nazwa, która sama ma przecinek („DB press, seated”), zostaje w całości. */
+export function readAliases(old: string[], text: string): string[] {
+  if (text === old.join(', ')) return old
+  const parts = (s: string) => s.split(',').map((a) => a.trim()).filter(Boolean), all = parts(text), out: string[] = []
+  const whole = old.filter((a) => a.includes(',')).map((a) => ({ a, p: parts(a) })).sort((x, y) => y.p.length - x.p.length)
+  for (let i = 0; i < all.length;) { const hit = whole.find((w) => w.p.length && w.p.every((x, k) => all[i + k] === x)); out.push(hit?.a ?? all[i]!); i += hit?.p.length ?? 1 }
+  return out
+}
+
 /* ---- użycie ---- */
 /** n: w ilu treningach, mine: w ilu treningach tej osoby, last: kiedy ostatnio, planned: jest w jakimś planie. */
 export interface Use { n: number; mine: number; last: number; planned: boolean }

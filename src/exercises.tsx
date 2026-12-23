@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useState } from 'preact/hooks'
-import { family, findExercises, join, joined, lastByExercise, library, matcher, nearby, separate, setBase, usage, useOf, visible, type Entry, type Group } from './baza'
+import { family, findExercises, join, joined, lastByExercise, library, matcher, nearby, readAliases, separate, setBase, usage, useOf, visible, type Entry, type Group } from './baza'
 import { catList, catName, hue, moveCat, toCat } from './cats'
 import { recording, type Hit } from './dopasuj'
 import { canon, fmtSets, hasTimer, mainOf, norm, side, uid, unitOf, videoUrl } from './logic'
@@ -56,7 +56,7 @@ export function ExerciseForm({ start, isNew, onSave, onClose }: { start: Exercis
     const twin = !sure && (isNew || norm(name) !== norm(start.name)) ? index().find(name, 1, 'same', e.id)[0] : undefined
     if (twin) { setSure(true); return setErr(`Takie ćwiczenie już jest: ${twin.entry.name}. ${isNew ? 'Użyj go' : 'Możesz je połączyć na dole tego okna'} albo zapisz mimo to.`) }
     const shown = e.shown?.trim(), how = e.how?.trim()
-    const doc = { ...e, name, shown: shown || undefined, how: how || undefined, video: video ?? undefined, cat: newCat === null ? e.cat : toCat(all(), newCat), aliases: aliases.split(',').map((a) => a.trim()).filter(Boolean), touched: Date.now() }
+    const doc = { ...e, name, shown: shown || undefined, how: how || undefined, video: video ?? undefined, cat: newCat === null ? e.cat : toCat(all(), newCat), aliases: readAliases(start.aliases, aliases), touched: Date.now() }
     // Powiązania mogły się zmienić na innym urządzeniu, gdy to okno było otwarte: bierzemy bieżące.
     const now = data.exercises[e.id]
     if (now) Object.assign(doc, { into: now.into, base: now.base, took: now.took, linkAt: now.linkAt, diff: now.diff })

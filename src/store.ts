@@ -1,5 +1,5 @@
 import type { PushResult, Remote } from './cloud'
-import { COLS, type Col, type Data, type Doc } from './types'
+import { COLS, type Col, type Data, type Doc, type Exercise } from './types'
 
 /** Co chmura wie o dokumencie: numer wersji w chmurze i chwila zmiany, którą tam wysłaliśmy. */
 interface Mark { id: string; seq: number; at: number }
@@ -72,7 +72,7 @@ export class Store {
   /** Kilka dokumentów razem albo wcale, np. oba ćwiczenia przy łączeniu. */
   putAll<C extends Col>(col: C, docs: Data[C][string][]) { if (docs.length) this.putMany(docs.map((d) => [col, d])) }
   /** Dokumenty z różnych kolekcji razem albo wcale, np. cały import. */
-  saveAll(list: [Col, Doc][]) { if (list.length) this.putMany(list) }
+  saveAll(list: [Col, Doc][], keepTime = false) { if (list.length) this.putMany(list, keepTime) }
   remove(col: Col, id: string) {
     const d = this.data[col][id]
     if (d) this.putMany([[col, { ...d, deleted: true }]])
@@ -121,10 +121,13 @@ export class Store {
   setOwner(user: string) { this.owner = user; this.putMany([], false, [{ col: 'sync', doc: { id: '~owner', user } }]) }
   /** Dokumenty, których chmura jeszcze nie ma w tej wersji. */
   pending(): { col: Col; base: number; data: Doc }[] {
-    return COLS.flatMap((col) => Object.values(this.data[col] as Record<string, Doc>).flatMap((data) => {
+    const list = COLS.flatMap((col) => Object.values(this.data[col] as Record<string, Doc>).flatMap((data) => {
       const m = this.marks.get(`${col}/${data.id}`)
       return m?.at === data.updatedAt ? [] : [{ col, base: m?.seq ?? 0, data }]
     }))
+    // Usunięte osoby i ćwiczenia na końcu: inne urządzenie najpierw dowie się, że zniknęły ich treningi.
+    const last = (p: { col: Col; data: Doc }) => !!p.data.deleted && (p.col === 'clients' || p.col === 'exercises')
+    return [...list.filter((p) => !last(p)), ...list.filter(last)]
   }
   private mark(col: Col, id: string, seq: number, at: number): Extract<Entry, { col: 'sync' }> {
     const doc = { id: `${col}/${id}`, seq, at }
@@ -137,7 +140,9 @@ export class Store {
     for (const r of list) {
       const key = `${r.col}/${r.data.id}`, own = this.data[r.col][r.data.id] as Doc | undefined, m = this.marks.get(key)
       if (m && m.seq >= r.seq) continue
-      if (!own || m?.at === own.updatedAt) docs.push([r.col, r.data])
+      // Nowsza wersja bez późniejszego połączenia ćwiczeń przyszła z aplikacji 0.17.1 lub starszej, która go nie zna: połączenie wraca.
+      const lost = r.col === 'exercises' && !!own && !own.deleted && !r.data.deleted && ((own as Exercise).linkAt ?? 0) > ((r.data as Exercise).linkAt ?? 0)
+      if (!own || (m?.at === own.updatedAt && !lost)) docs.push([r.col, r.data])
       else {
         const both = merge(r.col, own, r.data)
         docs.push([r.col, same(both, r.data) ? r.data : { ...both, updatedAt: Math.max(own.updatedAt, r.data.updatedAt) + 1 }])

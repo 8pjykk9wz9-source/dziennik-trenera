@@ -3,11 +3,13 @@
  * - Plik zna tylko nazwy. Id wylicza aplikacja, zawsze tak samo, więc drugie wczytanie niczego nie dubluje.
  * - Samo dzieje się tylko to, co pewne (werdykt „same” z dopasuj.ts). O resztę pytamy, a bez odpowiedzi powstaje osobne ćwiczenie do rozstrzygnięcia w „Porządku”.
  * - Ta sama nazwa, inny zapis wyniku (np. czas zamiast powtórzeń): osobny dokument połączony z tamtym (into). Na liście jest jedno, a wyniki nigdy nie trafiają do wspólnego szeregu.
+ * - To, czego nie było w notatkach, a dopisaliśmy z planu, ma w serii znacznik est i uwagę.
  * - Niczego nie nadpisujemy: ćwiczenie trenera dostaje najwyżej to, co ma puste, a trening, który już jest, zostaje bez zmian. */
 import { differ, join, matcher, separate, type Entry } from './baza'
 import { toCat } from './cats'
 import { compare, parse, recording, type Matcher } from './dopasuj'
 import { alive, canon, comparable, configOf, mainOf, norm, videoUrl } from './logic'
+import { hash, plainText, print, reopen, TOO_BIG, weigh } from './skrot'
 import type { Block, Client, Col, Data, Doc, ExConfig, Exercise, Measure, Range, Session, SessionItem, SetRec, WeightKind } from './types'
 
 export const IMPORT_APP = 'dziennik-trenera-import'
@@ -26,13 +28,6 @@ export interface Problem { where: string; text: string }
 const DAY = 86400000
 /** Nazwa do porównań: bez wielkości liter, polskich znaków, interpunkcji i podwójnych spacji. */
 export const keyOf = (s: string) => norm(s).replace(/[^\p{L}\p{N}+%/]+/gu, ' ').trim()
-/** Stały skrót 64-bitowy. */
-export function hash(s: string): string {
-  let a = 0xdeadbeef, b = 0x41c6ce57
-  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677) }
-  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909)
-  return (a >>> 0).toString(36).padStart(7, '0') + (b >>> 0).toString(36).padStart(7, '0')
-}
 
 /* ---- sprawdzenie pliku ---- */
 const MEASURES: Measure[] = ['reps', 'time', 'repsTime', 'distance'], WEIGHTS: WeightKind[] = ['none', 'total', 'perHand', 'added'], UNITS = ['kg', 'lbs'] as const
@@ -44,6 +39,7 @@ const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.i
 /** Zakres: 8, "8-12" albo "52,5". undefined: nie da się odczytać. */
 function rangeOf(v: unknown): Range | null | undefined {
   if (v === undefined || v === null || v === '') return null
+  if (typeof v === 'string' && v.length > 40) return undefined
   if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? { min: v, max: v } : undefined
   const m = typeof v === 'string' ? /^\s*(\d+(?:[.,]\d+)?)\s*(?:[-–]\s*(\d+(?:[.,]\d+)?))?\s*$/.exec(v) : null
   if (!m) return undefined
@@ -60,41 +56,43 @@ export function dateSpan(s: string): { lo: number; hi: number; day: boolean } | 
   return { lo: new Date(y, mo ? mo - 1 : 0, 1, 12).getTime(), hi: new Date(mo ? y : y + 1, mo, 0, 12).getTime(), day: false }
 }
 
+/** Kawałek wartości do komunikatu. */
+const bit = (v: unknown) => { const t = String(v); return t.length > 60 ? `${t.slice(0, 60)}…` : t }
 /** Sprawdza cały plik i zbiera wszystkie błędy naraz, żeby AI mogło je poprawić za jednym razem. Przy błędach nie zwraca pliku. */
 export function readImport(json: unknown, now: number): { file: ImportFile | null; errors: Problem[]; warns: Problem[] } {
   const errors: Problem[] = [], warns: Problem[] = [], bad = (where: string, text: string) => { errors.push({ where, text }) }, fail = () => ({ file: null, errors, warns })
   if (!isObj(json) || json.app !== IMPORT_APP) { bad('Plik', 'To nie jest plik importu notatek.'); return fail() }
-  if (json.version !== 1) { bad('Plik', `Ta aplikacja czyta pliki w wersji 1, a ten ma: ${String(json.version ?? 'brak')}.`); return fail() }
+  if (json.version !== 1) { bad('Plik', `Ta aplikacja czyta pliki w wersji 1, a ten ma: ${bit(json.version ?? 'brak')}.`); return fail() }
   /** Nieznane pole to zwykle pomyłka w nazwie, a wtedy po cichu zginąłby wynik. */
   const only = (o: Obj, where: string, keys: string) => {
     const ok = keys.split(' ')
-    for (const k of Object.keys(o)) if (!ok.includes(k)) bad(where, /injur|kontuz|health|zdrow|pain/i.test(k) ? `Pole „${k}”: plik nie przyjmuje informacji o zdrowiu. Usuń je, a trener wpisze je sam na stronie osoby.` : `Nieznane pole „${k}”. Możliwe pola: ${ok.join(', ')}.`)
+    for (const k of Object.keys(o)) if (!ok.includes(k)) bad(where, /injur|kontuz|health|zdrow|pain/i.test(k) ? `Pole „${bit(k)}”: plik nie przyjmuje informacji o zdrowiu. Usuń je, a trener wpisze je sam na stronie osoby.` : `Nieznane pole „${bit(k)}”. Możliwe pola: ${ok.join(', ')}.`)
   }
   const text = (o: Obj, k: string, where: string, max: number, need = false): string => {
     const v = o[k]
     if (v === undefined || v === null || v === '') { if (need) bad(where, `Brakuje pola „${k}”.`); return '' }
     if (typeof v !== 'string') { bad(where, `Pole „${k}” musi być tekstem.`); return '' }
-    const t = v.trim().replace(/[ \t]+/g, ' ')
+    const t = plainText(v).trim().replace(/[ \t]+/g, ' ')
     if (!t && need) bad(where, `Pole „${k}” jest puste.`)
     if (t.length > max) bad(where, `Pole „${k}” jest za długie: ${t.length} znaków, a może mieć ${max}.`)
-    return t
+    return t.slice(0, max) // dalsze sprawdzanie długiego tekstu mogłoby zatrzymać ekran
   }
   const flag = (o: Obj, k: string, where: string) => { if (o[k] !== undefined && typeof o[k] !== 'boolean') bad(where, `Pole „${k}” musi mieć wartość true albo false.`); return o[k] === true }
   const pick = <T extends string>(o: Obj, k: string, where: string, list: readonly T[], or: T | null): T => {
     const v = o[k]
     if (v === undefined && or !== null) return or
     if (list.includes(v as T)) return v as T
-    bad(where, `Pole „${k}” ma wartość „${String(v ?? 'brak')}”. Możliwe: ${list.join(', ')}.`); return list[0]!
+    bad(where, `Pole „${k}” ma wartość „${bit(v ?? 'brak')}”. Możliwe: ${list.join(', ')}.`); return list[0]!
   }
   const range = (o: Obj, k: string, where: string, max: number): Range | null => {
     const r = rangeOf(o[k])
-    if (r === undefined || (r && r.max > max)) { bad(where, `Pole „${k}”: „${String(o[k])}” to nie liczba ani zakres, np. 8 albo "8-12"${r ? ` (najwyżej ${max})` : ''}. Resztę wpisz w „note”.`); return null }
+    if (r === undefined || (r && r.max > max)) { bad(where, `Pole „${k}”: „${bit(o[k])}” to nie liczba ani zakres, np. 8 albo "8-12"${r ? ` (najwyżej ${max})` : ''}. Resztę wpisz w „note”.`); return null }
     return r
   }
   const number = (o: Obj, k: string, where: string, max: number, min = 0): number | null => {
     const v = o[k]
     if (v === undefined || v === null) return null
-    if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) { bad(where, `Pole „${k}”: „${String(v)}” to nie liczba od ${min} do ${max}.`); return null }
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) { bad(where, `Pole „${k}”: „${bit(v)}” to nie liczba od ${min} do ${max}.`); return null }
     return v
   }
   const list = (o: Obj, k: string, where: string, need = true): Obj[] => {
@@ -111,10 +109,13 @@ export function readImport(json: unknown, now: number): { file: ImportFile | nul
     const name = text(o, 'name', `Ćwiczenie nr ${i + 1}`, 120, true), where = `Ćwiczenie „${name || i + 1}”`
     only(o, where, 'name aliases category measure weight unit perSide clientName clientDescription video')
     if (o.aliases !== undefined && (!Array.isArray(o.aliases) || o.aliases.some((a) => typeof a !== 'string'))) bad(where, 'Pole „aliases” musi być listą nazw.')
+    const other = Array.isArray(o.aliases) ? o.aliases.filter((a): a is string => typeof a === 'string').map((a) => plainText(a).trim()).filter(Boolean) : []
+    if (other.length > 50) bad(where, `Za dużo innych nazw: ${other.length}, a może być najwyżej 50.`)
+    for (const a of other.slice(0, 50)) if (a.length > 120) bad(where, `Inna nazwa „${bit(a)}” jest za długa: ${a.length} znaków, a może mieć 120.`)
     const raw = typeof o.video === 'string' ? o.video.trim() : '', video = videoUrl(raw)
     if (o.video !== undefined && o.video !== null && o.video !== '' && !video) warns.push({ where, text: 'Link do filmu nie działa i zostanie pominięty.' })
     const shown = text(o, 'clientName', where, 80), how = text(o, 'clientDescription', where, 600), weight = pick(o, 'weight', where, WEIGHTS, null)
-    const e: FileExercise = { name, category: text(o, 'category', where, 40), aliases: Array.isArray(o.aliases) ? o.aliases.filter((a): a is string => typeof a === 'string' && !!a.trim()).map((a) => a.trim()) : [],
+    const e: FileExercise = { name, category: text(o, 'category', where, 40), aliases: other.slice(0, 50).map((a) => a.slice(0, 120)),
       measure: pick(o, 'measure', where, MEASURES, null), weight, unit: pick(o, 'unit', where, UNITS, 'kg'), perSide: flag(o, 'perSide', where), ...(shown && { shown }), ...(how && { how }), ...(video && { video }) }
     if (name && !keyOf(name)) return bad(where, 'Nazwa nie zawiera żadnej litery ani cyfry.')
     for (const n of [name, ...e.aliases]) {
@@ -223,8 +224,16 @@ export function* analyze(data: Data, file: ImportFile): Generator<number, Analys
   for (const u of order) {
     if (++i % 10 === 0) yield i / order.length
     // Ta nazwa była już wczytana. Trener mógł ją potem zmienić albo połączyć i to obowiązuje.
-    const had = data.exercises[u.id]
-    if (had && !had.deleted) continue
+    // Zmiana na zupełnie inną nazwę mogła zrobić z niego inne ćwiczenie: wtedy szukamy dalej, a na końcu pytamy.
+    let was: Exercise | undefined, id = u.id
+    for (let k = 2; ; k++) {
+      const had = data.exercises[id]
+      if (!had || had.deleted) break
+      if (keyOf(had.name) === keyOf(u.name) || compare({ name: u.name }, { name: had.name, aliases: had.aliases }).verdict === 'same') { was = undefined; u.id = id; break }
+      was ??= had; id = `${u.id}-${k}`
+    }
+    if (data.exercises[id] && !data.exercises[id]!.deleted) continue
+    u.id = id
     const q = { name: u.name, measure: u.rec.measure, weight: u.rec.weight, unit: u.rec.weight === 'none' ? undefined : u.rec.unit, perSide: u.rec.perSide }
     const hits = m.find(q, 12), same = hits.filter((h) => h.verdict === 'same' && !h.separate)
     const exact = same.find((h) => keyOf(h.entry.name) === keyOf(u.name)) ?? same[0]
@@ -237,6 +246,7 @@ export function* analyze(data: Data, file: ImportFile): Generator<number, Analys
     const main = u.alias ? units.get(`${keyOf(u.f.name)}|${recKey(u.f)}`) : undefined, likely = hits.find((h) => h.verdict === 'likely')
     const nameOf = (id: string) => (fresh.get(id) ?? data.exercises[id])!.name
     if (twin) { u.into = top(twin.entry.id); root.set(doc.id, u.into) }
+    else if (was) { const to = canon(data, was.id); u.ask = { to, name: nameOf(to), reason: 'Tak nazywało się w poprzednim pliku, a potem zmieniono mu nazwę' } }
     else if (main) { const to = top(main.id), odd = recording(u.rec, main.rec); u.ask = { to, name: nameOf(to), reason: `W pliku podane jako inna nazwa${odd.length ? `, ale inny zapis wyniku: ${odd.join(', ')}` : ''}` } }
     else if (likely) { const to = top(likely.entry.id); u.ask = { to, name: nameOf(to), reason: likely.reason } }
     else {
@@ -258,10 +268,15 @@ export function* analyze(data: Data, file: ImportFile): Generator<number, Analys
 export function analyzeNow(data: Data, file: ImportFile): Analysis { const g = analyze(data, file); for (;;) { const r = g.next(); if (r.done) return r.value } }
 
 /* ---- osoby i treningi ---- */
-/** Osoby w aplikacji o tym samym imieniu. */
-export const namesakes = (data: Data, p: FilePerson): Client[] => alive(data.clients).filter((c) => keyOf(c.name) === keyOf(p.name))
+const personId = (p: FilePerson) => `imp-k-${hash(keyOf(p.name))}`
+/** Osoby w aplikacji, które mogą być osobą z pliku: to samo imię, wczytana kiedyś pod tym imieniem albo mająca już trening z tego pliku. Trener mógł zmienić imię. */
+export function namesakes(data: Data, p: FilePerson): Client[] {
+  const id = personId(p), made = new Map<string, Set<string>>()
+  for (const s of alive(data.sessions)) if (s.id.startsWith('imp-s-')) made.set(s.clientId, (made.get(s.clientId) ?? new Set()).add(s.id))
+  return alive(data.clients).filter((c) => keyOf(c.name) === keyOf(p.name) || c.id === id || (c.id.startsWith(`${id}-`) && /^\d+$/.test(c.id.slice(id.length + 1))) || (made.has(c.id) && sessionIds(c.id, p.workouts).some((x) => made.get(c.id)!.has(x))))
+}
 function newClientId(data: Data, p: FilePerson): string {
-  const id = `imp-k-${hash(keyOf(p.name))}`
+  const id = personId(p)
   for (let i = 1; ; i++) { const x = i > 1 ? `${id}-${i}` : id, c = data.clients[x]; if (!c || c.deleted) return x }
 }
 const sessionIds = (cid: string, list: FileWorkout[]) => {
@@ -286,42 +301,52 @@ export function fates(data: Data, a: Analysis, p: FilePerson, cid: string | null
 }
 /** Zanotowany sam ciężar: liczbę bierzemy z planu i mówimy o tym w uwadze, tak jak we wcześniej przepisanej historii. Bez planu zostaje „Bez wyniku” i ciężar w uwadze.
  *  Zanotowane same powtórzenia: ciężar z planu, gdy plan podaje jeden konkretny, a żadna seria nie ma własnego. Zanotowane 0 znaczy: na pewno bez ciężaru. */
-function setsOf(t: FileItem): { sets: { amount: number; weight: number | null; secs?: number }[]; said: string[] } {
+function setsOf(t: FileItem): { sets: { amount: number; weight: number | null; secs?: number; est?: true }[]; said: string[] } {
   const plan = t.load && t.load.min === t.load.max && t.load.min > 0 && t.weight !== 'none' && t.done.every((s) => s.weight === null) ? t.load.min : null
   const said = new Set<string>(), sets = t.done.flatMap((s) => {
     const amount = s.amount ?? t.amount?.min ?? 0
     if (!amount || (t.measure === 'repsTime' && s.secs === undefined && t.secs === undefined)) { said.add(`zanotowany sam ciężar: ${String(s.weight).replace('.', ',')} ${t.unit}`); return [] }
     if (s.amount === null) said.add(`${t.measure === 'time' ? 'czas' : t.measure === 'distance' ? 'dystans' : 'powtórzenia'} z planu`)
     if (plan !== null) said.add('ciężar z planu')
-    return [{ amount, weight: (s.weight ?? plan) || null, ...(t.measure === 'repsTime' && { secs: s.secs ?? t.secs! }) }]
+    const pace = t.measure === 'repsTime' && s.secs === undefined
+    if (pace) said.add('czas powtórzenia z planu')
+    const kg = s.weight ?? plan
+    // Zero to wynik tylko przy ciężarze dodanym: samo ciało. Gdzie indziej znaczy brak ciężaru.
+    return [{ amount, weight: kg === 0 && t.weight !== 'added' ? null : kg, ...(t.measure === 'repsTime' && { secs: s.secs ?? t.secs! }), ...((s.amount === null || plan !== null || pace) && { est: true as const }) }]
   })
   return { sets, said: [...said] }
 }
 const numberOf = (s: string) => { const m = /^#?\s*(\d+)$/.exec(s.trim()); return m ? Number(m[1]) : null }
-/** Chwila każdego treningu. Dokładna data zostaje, a przybliżone i brakujące rozkładamy po kolei między znanymi. */
+/** Chwila każdego treningu. Dokładna data zostaje, a przybliżone i brakujące rozkładamy po kolei między znanymi.
+ *  Treningi, które już są w aplikacji, wyznaczają granice: najpierw po numerach („#19” przed „#21”), a bez numerów przybliżony staje przed prawdziwym,
+ *  bo ostatni wynik ma pochodzić z treningu, którego data jest pewna. */
 export function times(list: FileWorkout[], old: Session[], now: number): number[] {
-  const n = list.length, t: (number | null)[] = list.map((w) => { const s = w.date ? dateSpan(w.date) : null; return s?.day ? Math.min(s.lo, now) : null })
+  const n = list.length, no = list.map((w) => numberOf(w.name)), have = old.map((s) => ({ no: numberOf(s.name), at: s.startedAt, real: !s.approx }))
+  const t: (number | null)[] = list.map((w) => { const s = w.date ? dateSpan(w.date) : null; return s?.day ? Math.min(s.lo, now) : null })
   const before = (i: number) => { for (let k = i - 1; k >= 0; k--) if (t[k] !== null) return t[k]!; return null }, after = (i: number) => { for (let k = i; k < n; k++) if (t[k] !== null) return t[k]!; return null }
-  const run = (from: number, is: (w: FileWorkout) => boolean) => { let e = from; while (e < n && t[e] === null && is(list[e]!)) e++; return e }
+  // Między numerami sąsiadów z pliku może leżeć trening z aplikacji: wtedy to dwie osobne grupy.
+  const apart = (k: number) => no[k - 1] !== null && no[k] !== null && have.some((o) => o.no !== null && o.no > no[k - 1]! && o.no < no[k]!)
+  const run = (from: number, is: (w: FileWorkout) => boolean) => { let e = from; while (e < n && t[e] === null && is(list[e]!) && (e === from || !apart(e))) e++; return e }
+  /** Granice z aplikacji dla grupy i..e-1: po czym i przed czym. free: numery nic nie mówią, więc granicą jest pierwszy prawdziwy trening. */
+  const bounds = (i: number, e: number, lo = -Infinity, hi = Infinity) => {
+    const first = no[i]!, last = no[e - 1]!, near = have.filter((o) => o.at >= lo && o.at <= hi), under = near.filter((o) => o.no !== null && first !== null && o.no < first), over = near.filter((o) => o.no !== null && last !== null && (o.no > last || (o.no === last && o.real)))
+    const free = near.filter((o) => o.real && (o.no === null || last === null))
+    const min = (l: typeof have) => (l.length ? l.reduce((a, o) => Math.min(a, o.at), Infinity) : null)
+    return { prev: under.length ? under.reduce((a, o) => Math.max(a, o.at), -Infinity) : null, over: min(over), free: min(free) }
+  }
   for (let i = 0; i < n; i++) {
     const w = list[i]!, s = w.date ? dateSpan(w.date) : null
     if (t[i] !== null || !s) continue
-    const e = run(i, (x) => x.date === w.date), a = before(i), b = after(e), lo = a !== null && a > s.lo && a < s.hi ? a : s.lo, hi = Math.min(b !== null && b > lo && b < s.hi ? b : s.hi, Math.max(now, lo))
+    const e = run(i, (x) => x.date === w.date), a = before(i), b = after(e), q = bounds(i, e, s.lo - DAY / 2, s.hi + DAY / 2)
+    let lo = Math.max(s.lo, a !== null && a < s.hi ? a : s.lo, q.prev ?? s.lo), hi = Math.min(b !== null && b > lo && b < s.hi ? b : s.hi, Math.max(now, lo))
+    for (const x of [q.over, q.free]) if (x !== null) { if (x > lo) hi = Math.min(hi, x); else if (lo === s.lo) { lo = x - DAY / 2; hi = x } }
     for (let k = i; k < e; k++) t[k] = lo + (hi - lo) * (k - i + 1) / (e - i + 1)
-  }
-  // Cały plik bez dat: numery („#12”) mówią, po których i przed którymi treningami z aplikacji był.
-  let prev: number | null = null, next: number | null = null
-  if (t.every((x) => x === null) && old.length) {
-    const first = numberOf(list[0]?.name ?? ''), last = numberOf(list.at(-1)?.name ?? '')
-    const under = old.filter((s) => { const q = numberOf(s.name); return q !== null && first !== null && q < first }), over = old.filter((s) => { const q = numberOf(s.name); return q !== null && last !== null && q > last }), real = old.filter((s) => !s.approx)
-    if (under.length) prev = Math.max(...under.map((s) => s.startedAt))
-    const later = over.length ? over : under.length ? [] : real
-    if (later.length) next = Math.min(...later.map((s) => s.startedAt))
   }
   for (let i = 0; i < n; i++) {
     if (t[i] !== null) continue
-    const e = run(i, () => true), k = e - i, a = before(i) ?? prev, b = after(e) ?? next
-    for (let q = 0; q < k; q++) t[i + q] = a !== null && b !== null && b > a ? a + (b - a) * (q + 1) / (k + 1) : a !== null ? a + Math.min(7 * DAY, Math.max(k + 1, now - a) / (k + 1)) * (q + 1) : (b ?? now) - 7 * DAY * (k - q)
+    const e = run(i, () => true), k = e - i, q = bounds(i, e), x = before(i), y = after(e), a = x !== null && q.prev !== null ? Math.max(x, q.prev) : x ?? q.prev
+    const next = [y, q.over ?? (q.prev === null ? q.free : null)].filter((v) => v !== null && (a === null || v > a)) as number[], b = next.length ? Math.min(...next) : null
+    for (let g = 0; g < k; g++) t[i + g] = a !== null && b !== null ? a + (b - a) * (g + 1) / (k + 1) : a !== null ? a + Math.min(7 * DAY, Math.max(k + 1, now - a) / (k + 1)) * (g + 1) : (b ?? now) - 7 * DAY * (k - g)
   }
   // Dwa treningi jednego dnia zachowują kolejność.
   for (let i = 1; i < n; i++) if (t[i]! >= t[i - 1]! && t[i]! - t[i - 1]! < 60000 && list[i]!.date && list[i]!.date === list[i - 1]!.date) t[i] = t[i - 1]! + 60000
@@ -334,14 +359,35 @@ export interface Choices { answers: Record<string, 'same' | 'diff'>; people: (st
 /** Co dodał import. Skrót treści pozwala poznać, czy ktoś to potem zmienił. fills: pola dopisane do istniejących ćwiczeń. diffs: odpowiedzi „Różne”. */
 export interface Undo { at: number; text: string; clients: [string, string][]; sessions: [string, string][]; exercises: [string, string][]; fills: [string, string, string][]; diffs: [string, string][] }
 export interface Built { docs: [Col, Doc][]; undo: Undo; people: number; sessions: number; exercises: number; sets: number; skipped: { present: number; changed: number; twin: number } }
-/** Skrót treści bez czasu zapisu i kolejności pól, bo chmura układa je po swojemu. */
-const print = (d: Doc) => {
-  const flat = (v: unknown): unknown => (Array.isArray(v) ? v.map(flat) : isObj(v) ? Object.keys(v).sort().flatMap((k) => (v[k] === undefined ? [] : [k, flat(v[k])])) : v)
-  return hash(JSON.stringify(flat({ ...d, updatedAt: 0 })))
-}
 const FILL = ['shown', 'how', 'video'] as const
 
-/** Składa wszystkie dokumenty do jednego zapisu. Niczego nie usuwa. */
+/** Które puste pola istniejących ćwiczeń uzupełni plik. Widzą je podopieczni, więc mówimy o tym przed zapisem. */
+export function willFill(data: Data, a: Analysis, answers: Choices['answers']): { id: string; fields: typeof FILL[number][] }[] {
+  const out = new Map<string, Set<typeof FILL[number]>>()
+  for (const u of a.units) {
+    const to = u.alias ? undefined : !u.doc ? u.id : u.into ?? (u.ask && answers[u.key] === 'same' ? u.ask.to : undefined), id = to && canon(data, to), e = id && data.exercises[id]
+    if (e) for (const k of FILL) if (u.f[k] && !e[k]?.trim()) out.set(id, (out.get(id) ?? new Set()).add(k))
+  }
+  return [...out].map(([id, f]) => ({ id, fields: FILL.filter((k) => f.has(k)) }))
+}
+const setId = (item: string, r: number, s: { amount: number | null; weight: number | null; secs?: number }) => `${item}-${r}-${results([s])}`
+/** Trening z pliku na miejscu usuniętego: zostaje wszystko, czego nie ma w pliku, a seria poprawiona przez trenera ma pierwszeństwo.
+ *  Nietknięte serie z poprzedniej wersji pliku znikają, bo zastępuje je ta. */
+function over(old: Session, neu: Session): Session {
+  const pure = !!old.undo && print(old) === old.undo, raw = (q: SetRec) => q.by === 'notatki' && q.id.endsWith(`-${results([q])}`)
+  const was = new Map(old.blocks.flatMap((b) => b.items.map((t) => [t.id, t] as const))), seen = new Set(neu.blocks.flatMap((b) => b.items.map((t) => t.id)))
+  const note = (a = '', b = '') => (!b || pure || a.includes(b) ? a : b.includes(a) ? b : `${a}; ${b}`)
+  const blocks = neu.blocks.map((b) => ({ ...b, items: b.items.map((t): SessionItem => {
+    const o = was.get(t.id)
+    if (!o) return t
+    const comment = note(t.comment, o.comment)
+    return { ...t, ...(comment && { comment }), sets: [...t.sets.map((q) => o.sets.find((x) => x.id === q.id) ?? q), ...o.sets.filter((x) => !raw(x) && !t.sets.some((q) => q.id === x.id))] }
+  }) }))
+  for (const b of old.blocks) { const items = b.items.filter((t) => !seen.has(t.id)).map((t) => ({ ...t, sets: t.sets.filter((q) => !raw(q)) })).filter((t) => t.sets.length || (!pure && t.comment)); if (items.length) blocks.push({ ...b, items }) }
+  const back = new Set(blocks.flatMap((b) => b.items.flatMap((t) => t.sets.map((q) => q.id)))), gone = (old.gone ?? []).filter((x) => !back.has(x))
+  return { ...reopen(old), ...neu, blocks, ...(old.gone && { gone }) }
+}
+/** Składa wszystkie dokumenty do jednego zapisu. Niczego nie usuwa. Rzuca błąd, gdy trening nie zmieściłby się w chmurze. */
 export function build(data: Data, a: Analysis, c: Choices, now: number): Built {
   const w: Data = { ...data, exercises: { ...data.exercises } }, put = (list: Exercise[]) => { for (const e of list) w.exercises[e.id] = e }
   const clients: Client[] = [], picked: { p: FilePerson; cid: string; ids: string[]; at: number[]; add: number[] }[] = [], skipped = { present: 0, changed: 0, twin: 0 }
@@ -349,7 +395,9 @@ export function build(data: Data, a: Analysis, c: Choices, now: number): Built {
   a.file.people.forEach((p, i) => {
     const to = c.people[i] ?? 'new', cid = to === 'new' ? newClientId(data, p) : to, f = fates(data, a, p, to === 'new' ? null : to), add: number[] = []
     f.fate.forEach((x, k) => { if (x === 'new' || (x === 'twin' && c.twins)) add.push(k); else skipped[x]++ })
-    if (to === 'new') clients.push({ id: cid, updatedAt: 0, name: p.name, hue: (18 + (hues + clients.length) * 67) % 360, note: '' })
+    // Po cofniętym imporcie osoba wraca ze wszystkim, co miała: kontuzjami, linkiem i notatką.
+    const gone = data.clients[cid]
+    if (to === 'new') clients.push(gone ? reopen(gone) : { id: cid, updatedAt: 0, name: p.name, hue: (18 + (hues + clients.length) * 67) % 360, note: '' })
     picked.push({ p, cid, ids: f.ids, add, at: times(p.workouts, alive(data.sessions).filter((s) => s.clientId === cid && s.endedAt), now) })
   })
   // Nowe ćwiczenia tylko te, których coś używa: ponowne wczytanie nie zostawia pustych.
@@ -358,7 +406,12 @@ export function build(data: Data, a: Analysis, c: Choices, now: number): Built {
   for (const x of picked) for (const k of x.add) for (const t of x.p.workouts[k]!.items) want(a.of.get(t)!.id)
   for (const u of a.units) if (!mentioned.has(u.f)) want(u.id)
   const news = a.units.filter((u) => u.doc && need.has(u.id)), diffs: [string, string][] = [], fills: Undo['fills'] = []
-  put(news.map((u) => { const { base, ...e } = u.doc!; return base && (need.has(base) || (data.exercises[base] && !data.exercises[base]!.deleted)) ? { ...e, base, linkAt: now } : e }))
+  put(news.map((u) => {
+    const { base, ...e } = u.doc!, gone = data.exercises[u.id]
+    if (gone && !(gone.undo && print(gone) === gone.undo)) return reopen(gone)
+    if (gone?.linkAt) e.linkAt = Math.max(now, gone.linkAt + 1) // dawne połączenie nie wróci z innego urządzenia
+    return base && (need.has(base) || (data.exercises[base] && !data.exercises[base]!.deleted)) ? { ...e, base, linkAt: e.linkAt ?? now } : e
+  }))
   // Ćwiczenie trenera dostaje tylko to, co ma puste, i tylko przy pewnym rozpoznaniu.
   for (const u of a.units) {
     const id = canon(w, u.id)
@@ -379,16 +432,19 @@ export function build(data: Data, a: Analysis, c: Choices, now: number): Built {
       const e = w.exercises[a.of.get(t)!.id]!, g = `${t.section}\n${t.group}`, { sets, said } = setsOf(t)
       if (!t.group || g !== last) blocks.push({ section: t.section, sets: t.sets ?? { min: Math.max(1, sets.length), max: Math.max(1, sets.length) }, rest: t.rest, items: [] })
       last = g
-      const b = blocks.at(-1)!, tid = `${id}-${q}`, comment = [t.remark, ...said].filter(Boolean).join('; '), goal = t.sets && t.sets.max !== b.sets.max ? t.sets.max : undefined
+      const b = blocks.at(-1)!, tid = `${id}-${q}-${hash(keyOf(t.ex.name)).slice(0, 7)}`, comment = [t.remark, ...said].filter(Boolean).join('; '), goal = t.sets && t.sets.max !== b.sets.max ? t.sets.max : undefined
       if (!b.rest) b.rest = t.rest
       count += sets.length
       // Kopia ustawień jak zawsze, ale sposób zapisu wyniku jest ten z notatek.
       const ex: ExConfig = !recording({ ...recOf(e), unit: t.weight === 'none' ? undefined : e.unit }, recOf(t)).length ? configOf(e) : { ...configOf(e), ...recOf(t), step: stepOf(t) }
       b.items.push({ id: tid, exId: e.id, ex, amount: t.amount, ...(t.secs !== undefined && { secs: t.secs }), load: t.load, note: t.note, ...(goal && { goal }), ...(comment && { comment }),
-        sets: sets.map((s, r): SetRec => ({ id: `${tid}-${r}`, amount: s.amount, weight: s.weight, ...(s.secs !== undefined && { secs: s.secs }), at, by: 'notatki' })) })
+        sets: sets.map((s, r): SetRec => ({ id: setId(tid, r, s), amount: s.amount, weight: s.weight, ...(s.secs !== undefined && { secs: s.secs }), ...(s.est && { est: s.est }), at, by: 'notatki' })) })
     })
-    return { id, updatedAt: 0, clientId: x.cid, planId: '', name: o.name, title: o.title, startedAt: at, endedAt: at + 1, ...((o.approx || !dateSpan(o.date)?.day) && { approx: true }), blocks, cur: null, rest: null, watch: null }
+    const s: Session = { id, updatedAt: 0, clientId: x.cid, planId: '', name: o.name, title: o.title, startedAt: at, endedAt: at + 1, ...((o.approx || !dateSpan(o.date)?.day) && { approx: true }), blocks, cur: null, rest: null, watch: null }, gone = data.sessions[id], out = gone ? over(gone, s) : s
+    if (weigh(out) > 900000) throw new Error(`${x.p.name} › ${o.name}: trening jest za duży, żeby zmieścić się w chmurze. Podziel go w pliku na mniejsze.`)
+    return out
   }))
+  for (const e of Object.values(w.exercises)) if (e !== data.exercises[e.id] && weigh(e) > TOO_BIG) throw new Error(`Ćwiczenie „${e.name}” jest za duże, żeby zmieścić się w chmurze.`)
   const added = news.filter((u) => !w.exercises[u.id]!.into).length // połączone od razu nie są nowe na liście
   const exercises = Object.values(w.exercises).filter((e) => e !== data.exercises[e.id]), isNew = new Set(news.map((u) => u.id)), mark = (d: Doc): [string, string] => [d.id, print(d)]
   const undo: Undo = { at: now, text: [`osoby: ${picked.filter((x) => x.add.length).length}`, `treningi: ${sessions.length}`, `nowe ćwiczenia: ${added}`].join(', '), clients: clients.map(mark), sessions: sessions.map(mark), exercises: exercises.filter((e) => isNew.has(e.id)).map(mark), fills, diffs }
@@ -400,7 +456,9 @@ export function build(data: Data, a: Analysis, c: Choices, now: number): Built {
 export function revert(data: Data, u: Undo, now: number): { docs: [Col, Doc][]; kept: { clients: number; sessions: number; exercises: number } } {
   const w: Data = { clients: { ...data.clients }, exercises: { ...data.exercises }, plans: data.plans, sessions: { ...data.sessions } }, kept = { clients: 0, sessions: 0, exercises: 0 }
   const intact = (d: Doc | undefined, h: string) => !!d && !d.deleted && print(d) === h, gone = (d: Doc | undefined) => !d || d.deleted
-  for (const [id, h] of u.sessions) { const s = data.sessions[id]; if (intact(s, h)) w.sessions[id] = { ...s!, deleted: true }; else if (!gone(s)) kept.sessions++ }
+  // Znacznik undo: na innym urządzeniu ktoś mógł w tym czasie coś dopisać i wtedy dokument wróci (mergeDocs, revive).
+  const drop = <T extends Doc>(d: T): T => ({ ...d, deleted: true, undo: print(d) })
+  for (const [id, h] of u.sessions) { const s = data.sessions[id]; if (intact(s, h)) w.sessions[id] = drop(s!); else if (!gone(s)) kept.sessions++ }
   // Ćwiczenie znika, gdy nikt go nie zmienił, nie ma go w żadnym treningu ani planie i nie wskazuje na nie ćwiczenie, które zostaje.
   const busy = new Set([...alive(w.sessions), ...alive(w.plans)].flatMap((s) => (s.blocks as Block<{ exId: string }>[]).flatMap((b) => b.items.map((t) => t.exId))))
   const out = new Set(u.exercises.filter(([id, h]) => intact(data.exercises[id], h) && !busy.has(id)).map(([id]) => id))
@@ -409,9 +467,9 @@ export function revert(data: Data, u: Undo, now: number): { docs: [Col, Doc][]; 
   for (const [x, y] of u.diffs) if (out.has(x) || out.has(y)) for (const e of differ(w, x, y, now, true)) w.exercises[e.id] = e
   for (const id of out) for (const e of separate(w, id, now)) w.exercises[e.id] = e
   for (const [id, k, v] of u.fills) { const e = w.exercises[id], f = k as typeof FILL[number]; if (e && !e.deleted && e[f] === v) w.exercises[id] = { ...e, [f]: undefined } }
-  for (const id of out) w.exercises[id] = { ...w.exercises[id]!, deleted: true }
+  for (const id of out) w.exercises[id] = drop(data.exercises[id]!)
   const people = new Set([...alive(w.sessions), ...alive(w.plans)].map((s) => s.clientId))
-  for (const [id, h] of u.clients) { const c = data.clients[id]; if (intact(c, h) && !people.has(id)) w.clients[id] = { ...c!, deleted: true }; else if (!gone(c)) kept.clients++ }
+  for (const [id, h] of u.clients) { const c = data.clients[id]; if (intact(c, h) && !people.has(id)) w.clients[id] = drop(c!); else if (!gone(c)) kept.clients++ }
   const docs = (['clients', 'exercises', 'sessions'] as const).flatMap((col) => Object.values(w[col] as Record<string, Doc>).filter((d) => d !== data[col][d.id]).map((d): [Col, Doc] => [col, d]))
   return { docs, kept }
 }

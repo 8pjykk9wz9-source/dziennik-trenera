@@ -1,3 +1,4 @@
+import { plainText } from './skrot'
 import type { Doc, Col } from './types'
 
 export interface Remote { col: Col; seq: number; data: Doc }
@@ -102,7 +103,11 @@ export class Cloud {
   takeAccess(client: string): Promise<number> { return this.rpc('dostep_odbierz', { client }) }
   /** Nowe wyniki od podopiecznych, po numerze kolejnym. */
   results(after: number): Promise<{ seq: number; data: import('./types').ClientResult }[]> { return this.rpc('wyniki_pobierz', { after, lim: 100 }) }
-  push(docs: { col: Col; base: number; data: Doc }[]): Promise<PushResult[]> { return this.rpc('push', { docs }) }
+  push(docs: { col: Col; base: number; data: Doc }[]): Promise<PushResult[]> {
+    // Ucięta emotka albo znak zerowy, np. z wklejonego tekstu: baza odrzuciłaby całą paczkę.
+    const text = JSON.stringify(docs)
+    return this.rpc('push', { docs: /\\u0000|\\ud[89a-f]/i.test(text) ? JSON.parse(text, (_, v) => (typeof v === 'string' ? plainText(v) : v)) : docs })
+  }
 }
 
 /** Stan osobistego linku: kiedy dany, czy jest zgoda i PIN, czy zablokowany albo wycofany. Czasy w ms. */
