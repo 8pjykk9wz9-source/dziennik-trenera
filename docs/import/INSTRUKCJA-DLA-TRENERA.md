@@ -10,7 +10,7 @@ Trzy kroki: eksport z Notion, zamiana notatek przez Claude, wczytanie pliku. Zac
 4. Kliknij `Export`. Pobierze się plik ZIP. Przy dużych notatkach Notion może przysłać link e-mailem.
 5. Rozpakuj ZIP. W środku są pliki z tekstem.
 
-Usuń z plików nazwiska, telefony, adresy e-mail i informacje o zdrowiu. Zostaw samo imię.
+Usuń z plików nazwiska, telefony i adresy e-mail. Zostaw samo imię. Informacje o kontuzjach i zdrowiu najlepiej też usuń: wszystko, co wkleisz, trafia do Claude. Jeśli coś przeoczysz, Claude nie wpisze tego do pliku, tylko wypisze osobno.
 
 ## 2. Zamiana przez Claude
 
@@ -33,7 +33,7 @@ Gdy aplikacja pokaże błędy, stuknij **Kopiuj błędy**, wklej je do rozmowy z
 
 ## 4. Sprawdź pierwszą osobę
 
-Otwórz 3–4 treningi i porównaj z notatkami: ciężary, powtórzenia, czy wynik jest „na stronę”, czy „na rękę”. „Bez wyniku” znaczy, że wyniku nie było w notatkach. „ok.” przy dacie znaczy datę przybliżoną.
+Otwórz 3–4 treningi i porównaj z notatkami: ciężary, powtórzenia, czy wynik jest „na stronę”, czy „na rękę”. „Bez wyniku” znaczy, że wyniku nie było w notatkach. „Powtórzenia z planu” albo „ciężar z planu” znaczy, że notatka miała tylko drugą połowę wyniku, a resztę aplikacja wzięła z planu. „ok.” przy dacie znaczy datę przybliżoną.
 
 ## 5. Reszta osób
 

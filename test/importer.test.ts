@@ -62,6 +62,14 @@ describe('wyniki', () => {
     const [a, b, c, h] = items(d); expect(a!.sets).toEqual([]); expect(a!.load).toEqual({ min: 50, max: 50 })
     expect(b).toMatchObject({ comment: 'powtórzenia z planu', sets: [{ amount: 8, weight: 60, by: 'notatki' }] }); expect(c).toMatchObject({ comment: 'ok; zanotowany sam ciężar: 60 kg', sets: [] }); expect(h!.sets[0]).toMatchObject({ amount: 4, secs: 5, weight: 20 })
   })
+  it('same powtórzenia biorą ciężar z planu tylko wtedy, gdy jest jeden konkretny i żadna seria nie ma własnego', () => {
+    const d = base(), reps = [{ amount: 5 }, { amount: 4 }]
+    load(d, F([E('A'), E('N', { weight: 'none' })], [{ name: 'Ada', workouts: [W('#1', [T('A', { planned: { amount: 5, weight: 42.5 }, sets: reps, remark: 'ok' }), T('A', { planned: { weight: '45-50' }, sets: reps }), T('A', { planned: { weight: 40 }, sets: [{ amount: 5, weight: 45 }, { amount: 4 }] }), T('A', { planned: { weight: 40 }, sets: [{ amount: 5, weight: 0 }] }), T('A', { sets: reps })])] }]))
+    const [a, b, c, z, n] = items(d), w = (t: typeof a) => t!.sets.map((s) => s.weight)
+    expect(w(a)).toEqual([42.5, 42.5]); expect(a!.comment).toBe('ok; ciężar z planu')
+    expect(w(b)).toEqual([null, null]); expect(w(c)).toEqual([45, null]); expect(w(z)).toEqual([null]); expect(w(n)).toEqual([null, null])
+    for (const t of [b, c, z, n]) expect(t!.comment ?? '').not.toContain('ciężar z planu')
+  })
   it('części, superserie, serie i przerwy jak w notatkach', () => {
     const d = base(); load(d, F([E('A'), E('B')], [{ name: 'Ada', workouts: [W('#1', [T('A', { section: 'pre', group: 'A', planned: { sets: 2 } }), T('A', { section: 'main', group: 'A', planned: { sets: '2-3', rest: 120 } }), T('B', { section: 'main', group: 'A', planned: { sets: 2 } }), T('A'), T('B')])] }]))
     const s = Object.values(d.sessions)[0]!; expect(s.blocks.map((b) => [b.section, b.sets.max, b.rest, b.items.length])).toEqual([['pre', 2, 0, 1], ['main', 3, 120, 2], ['main', 1, 0, 1], ['main', 1, 0, 1]]); expect(s.blocks[1]!.items[1]!.goal).toBe(2)
@@ -199,8 +207,9 @@ it('zmyślone notatki przerobione według polecenia: w historii jest dokładnie 
 
     A1 DB bench press: 14 kg na rękę × 10, 8 pow.
 
-    B1 pull ups ecc: 5 pow.
+    B1 pull ups ecc: +5 kg × 5 pow.
        z planu: na pasie
+       ciężar z planu
     B2 Pull up iso hold: bez wyniku, cel 20 s
 
     C1 cable row: 50 lbs × 10 pow.

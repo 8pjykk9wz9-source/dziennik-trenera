@@ -36,7 +36,7 @@ export function hash(s: string): string {
 
 /* ---- sprawdzenie pliku ---- */
 const MEASURES: Measure[] = ['reps', 'time', 'repsTime', 'distance'], WEIGHTS: WeightKind[] = ['none', 'total', 'perHand', 'added'], UNITS = ['kg', 'lbs'] as const
-const HEALTH = /\b(kontuzj|uraz|operacj|zabieg|rehabilit|diagnoz|przepuklin|dyskopat|bol(i|a|u|em|ow|esn\w*)?\b|zapaleni|zlaman|skrecon|chorob|chory|chora|leki\b|ciaz|lekarz|fizjoterap|injur|pain|surgery)/
+const HEALTH = /\b(kontuzj|uraz|operacj|zabieg|rehabilit|diagnoz|przepuklin|dyskopat|bol(i|a|u|em|ow|esn\w*)?\b|zapaleni|zlaman|skrecon|chorob|chory|chora|leki\b|ciaz|lekarz|fizjoterap|injur|pain|surgery|kluje|kluj[ea]|klucie|ciagnie (w|mnie)|naciagniet|naderwan|zerwan)/
 const PRIVATE = /[^\s@]+@[^\s@]+\.[a-z]{2,}|(?:\+?\d[ -]?){9,}/i
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -284,13 +284,16 @@ export function fates(data: Data, a: Analysis, p: FilePerson, cid: string | null
     return alike ? 'twin' : 'new'
   }) }
 }
-/** Zanotowany sam ciężar: liczbę bierzemy z planu i mówimy o tym w uwadze, tak jak we wcześniej przepisanej historii. Bez planu zostaje „Bez wyniku” i ciężar w uwadze. */
+/** Zanotowany sam ciężar: liczbę bierzemy z planu i mówimy o tym w uwadze, tak jak we wcześniej przepisanej historii. Bez planu zostaje „Bez wyniku” i ciężar w uwadze.
+ *  Zanotowane same powtórzenia: ciężar z planu, gdy plan podaje jeden konkretny, a żadna seria nie ma własnego. Zanotowane 0 znaczy: na pewno bez ciężaru. */
 function setsOf(t: FileItem): { sets: { amount: number; weight: number | null; secs?: number }[]; said: string[] } {
+  const plan = t.load && t.load.min === t.load.max && t.load.min > 0 && t.weight !== 'none' && t.done.every((s) => s.weight === null) ? t.load.min : null
   const said = new Set<string>(), sets = t.done.flatMap((s) => {
     const amount = s.amount ?? t.amount?.min ?? 0
     if (!amount || (t.measure === 'repsTime' && s.secs === undefined && t.secs === undefined)) { said.add(`zanotowany sam ciężar: ${String(s.weight).replace('.', ',')} ${t.unit}`); return [] }
     if (s.amount === null) said.add(`${t.measure === 'time' ? 'czas' : t.measure === 'distance' ? 'dystans' : 'powtórzenia'} z planu`)
-    return [{ amount, weight: s.weight, ...(t.measure === 'repsTime' && { secs: s.secs ?? t.secs! }) }]
+    if (plan !== null) said.add('ciężar z planu')
+    return [{ amount, weight: (s.weight ?? plan) || null, ...(t.measure === 'repsTime' && { secs: s.secs ?? t.secs! }) }]
   })
   return { sets, said: [...said] }
 }
