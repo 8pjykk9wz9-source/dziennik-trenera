@@ -204,7 +204,7 @@ function SessionView({ id }: { id: string }) {
     <>
       <header><button class="ic" onClick={back} aria-label="Wróć">‹</button><Name text={`${s.name} · ${c?.name ?? '?'}`} /></header>
       <main>
-        <p class="mut">{when(s.startedAt, s.approx)}{!s.approx && ` · ${Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000))} min`} · serie: {setCount(s)}</p>
+        <p class="mut">{when(s.startedAt, s.approx)}{!s.approx && s.endedAt - s.startedAt > 1 && ` · ${Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000))} min`} · serie: {setCount(s)}</p>
         {s.from === 'client' && <p class="mut"><b>Wyniki wpisał podopieczny</b> przez swój link.</p>}
         {s.approx && <p class="mut">Przepisane z notatek. Data jest przybliżona, a wynik jest tylko tam, gdzie był zanotowany.</p>}
         <AfterCard s={s} />

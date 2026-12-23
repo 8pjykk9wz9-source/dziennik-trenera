@@ -71,6 +71,8 @@ export class Store {
   put<C extends Col>(col: C, doc: Data[C][string]) { this.putMany([[col, doc]]) }
   /** Kilka dokumentów razem albo wcale, np. oba ćwiczenia przy łączeniu. */
   putAll<C extends Col>(col: C, docs: Data[C][string][]) { if (docs.length) this.putMany(docs.map((d) => [col, d])) }
+  /** Dokumenty z różnych kolekcji razem albo wcale, np. cały import. */
+  saveAll(list: [Col, Doc][]) { if (list.length) this.putMany(list) }
   remove(col: Col, id: string) {
     const d = this.data[col][id]
     if (d) this.putMany([[col, { ...d, deleted: true }]])

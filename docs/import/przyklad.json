@@ -1,0 +1,47 @@
+{
+  "app": "dziennik-trenera-import",
+  "version": 1,
+  "exercises": [
+    { "name": "DB bench press", "aliases": ["dumbbell bench press"], "category": "Hor push", "measure": "reps", "weight": "perHand", "unit": "kg", "clientName": "Wyciskanie hantli leżąc", "clientDescription": "Łopatki ściągnięte, opuszczaj powoli.", "video": "https://www.example.com/film-wyciskanie" },
+    { "name": "SL RDL", "aliases": ["single leg rdl"], "category": "Hamstringi", "measure": "reps", "weight": "total", "unit": "kg", "perSide": true },
+    { "name": "Pull ups", "category": "Ver pull", "measure": "reps", "weight": "added", "unit": "kg" },
+    { "name": "Hollow body", "category": "Core", "measure": "time", "weight": "none" },
+    { "name": "Seated cable row", "category": "Hor pull", "measure": "reps", "weight": "total", "unit": "lbs" },
+    { "name": "MB adductor squeeze", "category": "Przywodziciel", "measure": "repsTime", "weight": "none" }
+  ],
+  "clients": [
+    {
+      "name": "Ada",
+      "workouts": [
+        {
+          "name": "#1", "title": "FBW", "date": "2026-03",
+          "exercises": [
+            { "name": "Hollow body", "section": "pre", "group": "A", "planned": { "sets": 2, "amount": 30, "rest": 60 } },
+            { "name": "MB adductor squeeze", "section": "pre", "group": "A", "planned": { "sets": 2, "amount": 4, "seconds": 3, "rest": 60 }, "sets": [{ "amount": 4, "seconds": 3 }] },
+            { "name": "dumbbell bench press", "section": "main", "group": "A", "planned": { "sets": 3, "amount": "8-12", "weight": "12-14", "rest": 120, "note": "RIR 1" }, "sets": [{ "amount": 12, "weight": 12 }, { "amount": 10, "weight": 14 }] },
+            { "name": "single leg rdl", "section": "main", "group": "A", "planned": { "sets": "2-3", "amount": 6, "rest": 120 }, "sets": [{ "weight": 16 }], "remark": "pilnować biodra" }
+          ]
+        },
+        {
+          "name": "#2", "title": "Góra", "date": "2026-03-19",
+          "exercises": [
+            { "name": "Pull ups", "group": "A", "planned": { "sets": 3, "amount": 5, "rest": 120 }, "sets": [{ "amount": 5 }, { "amount": 5, "weight": 2.5 }] },
+            { "name": "Seated cable row", "group": "B", "planned": { "sets": 3, "amount": 10, "weight": 60, "rest": 90 }, "sets": [{ "amount": 10, "weight": 60 }] }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Bartek",
+      "workouts": [
+        {
+          "name": "#1", "date": "2026-04-02", "approx": true,
+          "exercises": [
+            { "name": "SL RDL", "group": "A", "planned": { "sets": 3, "amount": 8, "weight": 20, "rest": 90 }, "sets": [{ "amount": 8, "weight": 20 }] },
+            { "name": "Hollow body", "group": "B", "planned": { "sets": 2, "amount": "20-30" }, "sets": [{ "amount": 25 }] }
+          ]
+        }
+      ]
+    }
+  ]
+}

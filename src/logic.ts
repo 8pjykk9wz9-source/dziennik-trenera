@@ -425,7 +425,7 @@ export function letters(s: { blocks: { section: string }[] }): string[] {
 }
 /** Trening jako tekst, w układzie podobnym do notatek trenera. */
 export function sessionText(s: Session, full = false): string {
-  const lt = letters(s), out = [`${s.name} ${s.title}`.trim(), s.approx ? `ok. ${new Date(s.startedAt).toLocaleDateString('pl-PL')}, z notatek` : `${new Date(s.startedAt).toLocaleDateString('pl-PL')} · ${Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000))} min`]
+  const lt = letters(s), out = [`${s.name} ${s.title}`.trim(), s.approx ? `ok. ${new Date(s.startedAt).toLocaleDateString('pl-PL')}, z notatek` : `${new Date(s.startedAt).toLocaleDateString('pl-PL')}${s.endedAt - s.startedAt > 1 ? ` · ${Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000))} min` : ', z notatek'}`]
   s.blocks.forEach((b, i) => {
     out.push('')
     if (b.section && b.section !== s.blocks[i - 1]?.section) out.push(b.section, '')
