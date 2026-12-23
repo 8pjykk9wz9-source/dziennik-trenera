@@ -128,10 +128,11 @@ it('łączy treningi: cofnięte usunięcie zostaje, ćwiczenie z drugiego urząd
 })
 it('połączenie ćwiczeń w przeciwne strony na dwóch telefonach: jedno zostaje, wyniki nietknięte, a cofnięcie dociera wszędzie', async () => {
   const e = await fresh(), a = await phone(e), id = fill(a.store); add(a.store, id, 70); await a.sync.run(); const b = await phone(e); await b.sync.run()
-  const was = JSON.stringify(a.store.data.sessions[id]!.blocks), trade = async () => { for (const p of [b, a, b, a]) await p.sync.run() }
+  // Baza układa klucze po swojemu, więc porównujemy treść, a nie napis: każde pole i każda seria muszą być identyczne.
+  const plain = (s: Store) => JSON.parse(JSON.stringify(s.data.sessions[id]!.blocks)), was = plain(a.store), trade = async () => { for (const p of [b, a, b, a]) await p.sync.run() }
   a.store.putAll('exercises', join(a.store.data, 'a', 'b', Date.now())); await new Promise((r) => setTimeout(r, 5)); b.store.putAll('exercises', join(b.store.data, 'b', 'a', Date.now())); await trade()
-  for (const s of [a.store, b.store]) { expect(visible(s.data).map((x) => x.id).filter((x) => x !== 'c')).toEqual(['a']); expect(JSON.stringify(s.data.sessions[id]!.blocks)).toBe(was); expect(s.pending()).toEqual([]) }
+  for (const s of [a.store, b.store]) { expect(visible(s.data).map((x) => x.id).filter((x) => x !== 'c')).toEqual(['a']); expect(plain(s)).toStrictEqual(was); expect(s.pending()).toEqual([]) }
   expect(a.store.data.exercises).toEqual(b.store.data.exercises)
   a.store.putAll('exercises', separate(a.store.data, 'b', Date.now())); await trade()
-  for (const s of [a.store, b.store]) { expect(visible(s.data)).toHaveLength(3); expect(JSON.stringify(s.data.sessions[id]!.blocks)).toBe(was) }
+  for (const s of [a.store, b.store]) { expect(visible(s.data)).toHaveLength(3); expect(plain(s)).toStrictEqual(was) }
 })
