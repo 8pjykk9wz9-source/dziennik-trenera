@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto'
 import { expect, it, vi } from 'vitest'
+import { join } from '../src/baza'
 import { logSet, startSession } from '../src/logic'
 import { Store } from '../src/store'
 import { data } from './fixtures'
@@ -46,4 +47,10 @@ it('dane z wersji sprzed chmury przechodzą bez zmian i czekają na wysłanie', 
   })
   const s = await Store.open(name)
   expect(s.data.clients.k).toEqual(doc); expect(s.owner).toBeNull(); expect(s.pending()).toEqual([{ col: 'clients', base: 0, data: doc }])
+})
+it('kopia z połączonymi ćwiczeniami wraca w całości, a stara kopia bez tych pól wczytuje się jak dawniej', async () => {
+  const a = await Store.open(fresh()), d = data(); for (const e of Object.values(d.exercises)) a.put('exercises', e); const old = JSON.parse(JSON.stringify(a.backup()))
+  a.putAll('exercises', join(a.data, 'a', 'b', 5)); const file = JSON.parse(JSON.stringify(a.backup()))
+  const b = await Store.open(fresh()); expect(b.restore(file)).toBe(3); expect(b.data.exercises).toEqual(JSON.parse(JSON.stringify(a.data.exercises)))
+  const c = await Store.open(fresh()); expect(c.restore(old)).toBe(3); expect(c.data.exercises.a!.into).toBe(undefined); expect(a.restore(old)).toBe(0); expect(a.data.exercises.a!.into).toBe('b')
 })

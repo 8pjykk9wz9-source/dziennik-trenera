@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { join, separate, visible } from '../src/baza'
 import { Cloud } from '../src/cloud'
 import { addInjury, closeCheck, injuriesOf, setPain, addExercise, finish, logSet, removeSet, startSession } from '../src/logic'
 import { Store } from '../src/store'
@@ -124,4 +125,13 @@ it('łączy treningi: cofnięte usunięcie zostaje, ćwiczenie z drugiego urząd
   for (const m of [mergeSessions({ ...finish(one, 99), updatedAt: 9 }, late), mergeSessions({ ...finish(one, 99), updatedAt: 2 }, late)]) {
     expect(weights(m)).toEqual([5, 70]); expect([m.endedAt, m.cur]).toEqual([99, null])
   }
+})
+it('połączenie ćwiczeń w przeciwne strony na dwóch telefonach: jedno zostaje, wyniki nietknięte, a cofnięcie dociera wszędzie', async () => {
+  const e = await fresh(), a = await phone(e), id = fill(a.store); add(a.store, id, 70); await a.sync.run(); const b = await phone(e); await b.sync.run()
+  const was = JSON.stringify(a.store.data.sessions[id]!.blocks), trade = async () => { for (const p of [b, a, b, a]) await p.sync.run() }
+  a.store.putAll('exercises', join(a.store.data, 'a', 'b', Date.now())); await new Promise((r) => setTimeout(r, 5)); b.store.putAll('exercises', join(b.store.data, 'b', 'a', Date.now())); await trade()
+  for (const s of [a.store, b.store]) { expect(visible(s.data).map((x) => x.id).filter((x) => x !== 'c')).toEqual(['a']); expect(JSON.stringify(s.data.sessions[id]!.blocks)).toBe(was); expect(s.pending()).toEqual([]) }
+  expect(a.store.data.exercises).toEqual(b.store.data.exercises)
+  a.store.putAll('exercises', separate(a.store.data, 'b', Date.now())); await trade()
+  for (const s of [a.store, b.store]) { expect(visible(s.data)).toHaveLength(3); expect(JSON.stringify(s.data.sessions[id]!.blocks)).toBe(was) }
 })

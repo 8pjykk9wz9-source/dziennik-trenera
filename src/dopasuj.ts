@@ -250,6 +250,8 @@ type Names = Omit<Match, 'separate'>
 const RANK: Record<Verdict, number> = { same: 3, likely: 2, variant: 1, different: 0 }
 function compareNames(x: string, y: string): Names {
   const a = parse(x), b = parse(y), none: Names = { verdict: 'different', reason: 'Inne ćwiczenia', score: 0, diff: [] }
+  // Pusta nazwa albo same znaki: nic o niej nie wiadomo.
+  if (!a.seq.length || !b.seq.length) return none
   if (a.key === b.key && split(x).join(' ') === split(y).join(' ')) return { verdict: 'same', reason: 'Ta sama nazwa', score: 1, diff: [] }
   const guess = [...a.typos, ...b.typos], order = (a.ordered || b.ordered) && a.seq.join(' ') !== b.seq.join(' ')
   const typoText = (t: [string, string][]) => `Wygląda na literówkę: ${t.map(([p, q]) => `${p} / ${q}`).join(', ')}`
