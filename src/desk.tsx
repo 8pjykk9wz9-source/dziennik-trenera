@@ -34,7 +34,7 @@ type Sort = 'name' | 'n' | 'last' | 'up' | 'stall'
 export function Overview() {
   const [days, setDays] = useState(period), [sort, setSort] = useState<Sort>('name')
   const rows = alive(ui.store.data.clients).map((c) => {
-    const all = history(ui.store.data, c.id), p = progress(all, since(days))
+    const all = history(ui.store.data, c.id), p = progress(all, since(days), ui.store.data)
     return { c, all: all.length, n: all.filter((s) => s.startedAt >= since(days)).length, last: all[0], p, up: count(p, 'up'), stall: count(p, 'same') + count(p, 'down') }
   })
   const by: Record<Sort, (a: typeof rows[0], b: typeof rows[0]) => number> = {
@@ -65,7 +65,7 @@ const ORDER: Trend[] = ['down', 'same', 'mixed', 'up', 'new']
 /** Ćwiczenia jednego podopiecznego. Na górze te, które wymagają uwagi. */
 export function ClientProgress({ id }: { id: string }) {
   const [days, setDays] = useState(period), [only, setOnly] = useState<Trend | ''>('')
-  const all = progress(history(ui.store.data, id), since(days))
+  const all = progress(history(ui.store.data, id), since(days), ui.store.data)
   const shown = all.filter((x) => !only || x.trend === only).sort((a, b) => ORDER.indexOf(a.trend) - ORDER.indexOf(b.trend) || a.name.localeCompare(b.name, 'pl'))
   const name = (x: ExProgress) => ui.store.data.exercises[x.exId]?.name ?? x.name
   const cat = (x: ExProgress) => ui.store.data.exercises[x.exId]?.cat ?? x.last.ex.cat
@@ -78,7 +78,7 @@ export function ClientProgress({ id }: { id: string }) {
           <thead><tr><th scope="col">Ćwiczenie</th><th scope="col">Na początku</th><th scope="col">Ostatnio</th><th scope="col">Zmiana</th></tr></thead>
           <tbody>{shown.map((x) => { const open = () => ui.open(() => <Results x={x} name={name(x)} />); return (
             <tr key={x.exId} onClick={open}>
-              <td><button class="who" onClick={(e) => { e.stopPropagation(); open() }}><span class="dot c" style={H(hue(cat(x)))} /><span><b>{name(x)}</b><small>{catName(cat(x))}</small></span></button></td>
+              <td><button class="who" onClick={(e) => { e.stopPropagation(); open() }}><span class="dot c" style={H(hue(cat(x)))} /><span><b>{name(x)}</b><small>{catName(cat(x))}{x.apart && ' · dawny zapis'}</small></span></button></td>
               <td class="num">{x.trend === 'new' ? '–' : <>{fmtSets([x.first.best], x.first.ex)}{side(x.first.ex)}<small>{when(x.first.at, x.first.approx)}</small></>}</td>
               <td class="num">{fmtSets([x.last.best], x.last.ex)}{side(x.last.ex)}<small>{when(x.last.at, x.last.approx)}</small></td>
               <td><Badge t={x.trend} /></td>
@@ -93,7 +93,7 @@ function Results({ x, name }: { x: ExProgress; name: string }) {
   return (
     <Sheet title={name}>
       <div class="stk">{[...x.results].reverse().map((r) => (
-        <button class="row sm" key={r.sid} onClick={() => ui.go({ v: 'sess', id: r.sid })}><span class="num res"><b>{fmtSets(r.sets, r.ex)}{side(r.ex)}</b><small>{when(r.at, r.approx)}</small></span><span class="go">›</span></button>))}</div>
+        <button class="row sm" key={r.sid} onClick={() => ui.go({ v: 'sess', id: r.sid })}><span class="num res"><b>{fmtSets(r.sets, r.ex)}{side(r.ex)}</b><small>{when(r.at, r.approx)}{r.ex.name !== name && ` · ${r.ex.name}`}</small></span><span class="go">›</span></button>))}</div>
     </Sheet>
   )
 }

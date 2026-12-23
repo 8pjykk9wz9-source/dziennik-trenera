@@ -27,6 +27,48 @@ export const configOf = (e: ExConfig): ExConfig => ({
 /** Nazwa, którą widzi podopieczny. */
 export const shownName = (e: ExConfig) => e.shown?.trim() || e.name
 
+/* ---- połączone ćwiczenia ---- */
+/** Gdy dwa urządzenia połączyły w przeciwne strony, powstaje pętla. Wygrywa późniejsza decyzja, więc zostaje ćwiczenie z najstarszym powiązaniem. */
+const breaks = (loop: Exercise[]) => loop.reduce((a, b) => ((b.linkAt ?? 0) - (a.linkAt ?? 0) || (b.id < a.id ? -1 : 1)) < 0 ? b : a)
+/** Id ćwiczenia, które reprezentuje podane: idzie za połączeniami. Pętla, brak albo usunięcie celu nigdy nie chowa ćwiczenia. */
+export function canon(data: Data, id: string): string {
+  const all = data.exercises, path: Exercise[] = []
+  let e: Exercise | undefined = all[id]
+  if (!e?.into) return id
+  for (; e; e = e.into ? all[e.into] : undefined) {
+    const at = path.indexOf(e)
+    if (at >= 0) return breaks(path.slice(at)).id
+    path.push(e)
+  }
+  return path.findLast((x) => !x.deleted)?.id ?? id
+}
+/** Ćwiczenie główne: dla wariantu to, pod którym stoi na liście, dla reszty ono samo. */
+export function mainOf(data: Data, id: string): string {
+  const path: Exercise[] = []
+  let e = data.exercises[canon(data, id)]
+  if (!e) return id
+  for (;;) {
+    path.push(e)
+    const next: Exercise | undefined = e.base ? data.exercises[canon(data, e.base)] : undefined
+    if (!next || next.deleted || next === e) return e.id
+    const at = path.indexOf(next)
+    if (at >= 0) return breaks(path.slice(at)).id
+    e = next
+  }
+}
+/** Czy wyniki zapisane w ten sposób wolno ze sobą porównywać. */
+export const comparable = (a: ExConfig, b: ExConfig) => a.measure === b.measure && a.weight === b.weight && a.unit === b.unit && a.perSide === b.perSide
+/** Ćwiczenie do użycia tam, gdzie zapisane jest stare id (plan, wyniki podopiecznego). Przy innym zapisie wyniku zostaje dawne: cel „8–12” nie może nagle znaczyć sekund. */
+export function exOf(data: Data, id: string): Exercise | undefined {
+  const e = data.exercises[id], c = data.exercises[canon(data, id)]
+  return e && c && comparable(e, c) ? c : e
+}
+/** Sprawdza, czy pozycja treningu to to ćwiczenie i ten sam zapis wyniku. Między połączonymi ćwiczeniami także „na stronę” musi się zgadzać. */
+const matcher = (data: Data, exId: string, ex: ExConfig) => {
+  const own = canon(data, exId)
+  return (t: SessionItem) => (t.exId === exId || (canon(data, t.exId) === own && t.ex.perSide === ex.perSide)) && t.ex.measure === ex.measure && t.ex.weight === ex.weight && t.ex.unit === ex.unit
+}
+
 /* ---- opis wyników ---- */
 export const unitOf = (e: ExConfig) => (e.measure === 'time' ? 's' : e.measure === 'distance' ? 'm' : 'pow.')
 export const side = (e: ExConfig) => (e.perSide ? ' / str.' : '')
@@ -72,20 +114,18 @@ export function locate(s: Session, itemId: string | null) {
 
 /** Ostatnie serie tego ćwiczenia. Pomija trwające treningi i wyniki zapisane w innych jednostkach. */
 export function lastSets(data: Data, clientId: string, exId: string, ex: ExConfig, exceptId = ''): SetRec[] {
-  const past = alive(data.sessions)
+  const is = matcher(data, exId, ex), past = alive(data.sessions)
     .filter((s) => s.clientId === clientId && s.endedAt && s.id !== exceptId)
     .sort((a, b) => b.startedAt - a.startedAt)
-  for (const s of past) for (const b of s.blocks) for (const t of b.items) {
-    if (t.exId === exId && t.sets.length && t.ex.measure === ex.measure && t.ex.weight === ex.weight && t.ex.unit === ex.unit) return t.sets
-  }
+  for (const s of past) for (const b of s.blocks) for (const t of b.items) if (t.sets.length && is(t)) return t.sets
   return []
 }
 
 /** Ciężary, których ta osoba używała w tym ćwiczeniu, od najdawniejszego. */
 export function usedWeights(data: Data, clientId: string, exId: string, ex: ExConfig, max = 5): number[] {
-  const out: number[] = []
+  const out: number[] = [], own = canon(data, exId)
   for (const s of alive(data.sessions).filter((x) => x.clientId === clientId).sort((a, b) => b.startedAt - a.startedAt)) for (const t of s.blocks.flatMap((b) => b.items)) {
-    if (t.exId !== exId || t.ex.weight !== ex.weight || t.ex.unit !== ex.unit) continue
+    if ((t.exId !== exId && (canon(data, t.exId) !== own || !comparable(t.ex, ex))) || t.ex.weight !== ex.weight || t.ex.unit !== ex.unit) continue
     for (const x of [...t.sets].reverse()) if (x.weight !== null && x.amount > 0 && !out.includes(x.weight)) out.push(x.weight)
     if (out.length >= max) break
   }
@@ -175,8 +215,8 @@ export const setComment = (s: Session, itemId: string, comment: string) => mapIt
 export function startSession(data: Data, clientId: string, plan: Plan | null, now: number): Session {
   const blocks = (plan?.blocks ?? []).map((b) => ({
     ...b, items: b.items.flatMap((p): SessionItem[] => {
-      const e = data.exercises[p.exId]
-      return e ? [{ ...structuredClone(p), id: uid(), ex: configOf(e), sets: [] }] : []
+      const e = exOf(data, p.exId)
+      return e ? [{ ...structuredClone(p), exId: e.id, id: uid(), ex: configOf(e), sets: [] }] : []
     }),
   })).filter((b) => b.items.length)
   const count = alive(data.sessions).filter((s) => s.clientId === clientId).length
@@ -225,8 +265,9 @@ const mapItems = (blocks: Plan['blocks'], f: (t: PlanItem) => PlanItem) => block
 export function newPlan(data: Data, clientId: string, from: Plan | Session | null): Plan {
   const names = [...alive(data.sessions), ...alive(data.plans)].filter((x) => x.clientId === clientId).map((x) => x.name)
   const top = Math.max(0, ...names.map((n) => Number(/^#(\d+)$/.exec(n)?.[1] ?? 0)))
+  const now = (list: Plan['blocks']) => mapItems(list, (t) => ({ ...t, exId: exOf(data, t.exId)?.id ?? t.exId }))
   const blocks = from && !from.clientId ? mapItems(outline(from), (t) => ({ ...t, load: null })) : outline(from)
-  return { id: uid(), updatedAt: 0, clientId, name: top ? `#${top + 1}` : `Trening ${names.length + 1}`, title: from?.title ?? '', order: top + 1, blocks }
+  return { id: uid(), updatedAt: 0, clientId, name: top ? `#${top + 1}` : `Trening ${names.length + 1}`, title: from?.title ?? '', order: top + 1, blocks: now(blocks) }
 }
 /** Plan do użycia u każdego. Ciężary i uwagi jednej osoby do niego nie przechodzą. */
 export const newTemplate = (title: string, from: Plan | Session | null): Plan => ({
@@ -295,46 +336,57 @@ export function setSection(p: Plan, i: number, section: string): Plan {
 export function stale(data: Data, clientId: string, now: number, skip: string[], days = 21, max = 5) {
   const seen = new Map<string, { at: number; n: number; sets: SetRec[]; ex: ExConfig }>()
   for (const s of history(data, clientId)) for (const t of s.blocks.flatMap((b) => b.items)) {
-    const x = seen.get(t.exId)
+    const id = canon(data, t.exId), x = seen.get(id)
     // Samo wykonanie wystarcza: w notatkach nie każde ćwiczenie ma wynik.
-    if (!x) seen.set(t.exId, { at: s.startedAt, n: 1, sets: t.sets, ex: t.ex })
+    if (!x) seen.set(id, { at: s.startedAt, n: 1, sets: t.sets, ex: t.ex })
     else { x.n++; if (!x.sets.length) { x.sets = t.sets; x.ex = t.ex } }
   }
+  const used = new Set(skip.map((id) => canon(data, id)))
   return [...seen].flatMap(([id, x]) => {
     const e = data.exercises[id], d = Math.floor((now - x.at) / 86400000)
-    return e && !e.deleted && d >= days && !skip.includes(id) ? [{ e, days: d, ...x }] : []
+    return e && !e.deleted && d >= days && !used.has(id) ? [{ e, days: d, ...x }] : []
   }).sort((a, b) => b.n - a.n || a.at - b.at).slice(0, max)
 }
 
 /* ---- progres ---- */
 export type Trend = 'up' | 'same' | 'down' | 'mixed' | 'new'
 export interface Result { sid: string; at: number; approx?: boolean; ex: ExConfig; sets: SetRec[]; best: SetRec }
-export interface ExProgress { exId: string; name: string; results: Result[]; first: Result; last: Result; trend: Trend }
+/** apart: dawne wyniki połączonego ćwiczenia, zapisywane inaczej niż dziś, więc pokazane osobno. */
+export interface ExProgress { apart?: boolean; exId: string; name: string; results: Result[]; first: Result; last: Result; trend: Trend }
 const volume = (s: SetRec) => s.amount * (s.secs ?? 1)
 const bestSet = (sets: SetRec[]) => sets.reduce((a, b) => (((b.weight ?? -1) - (a.weight ?? -1) || volume(b) - volume(a)) > 0 ? b : a))
-const comparable = (a: ExConfig, b: ExConfig) => a.measure === b.measure && a.weight === b.weight && a.unit === b.unit && a.perSide === b.perSide
 /** Gdy ciężar i powtórzenia idą w przeciwne strony, nie zgadujemy, co jest lepsze. */
 export function trendOf(a: SetRec, b: SetRec): Trend {
   if ((a.weight === null) !== (b.weight === null)) return 'mixed'
   const w = Math.sign((b.weight ?? 0) - (a.weight ?? 0)), v = Math.sign(volume(b) - volume(a))
   return w * v < 0 ? 'mixed' : w + v > 0 ? 'up' : w + v < 0 ? 'down' : 'same'
 }
-/** Porównuje pierwszy i ostatni wynik każdego ćwiczenia od podanej chwili. Wyniki w innych jednostkach niż ostatni pomija. */
-export function progress(sessions: Session[], since: number): ExProgress[] {
-  const by = new Map<string, Result[]>()
+/** Porównuje pierwszy i ostatni wynik każdego ćwiczenia od podanej chwili. Wyniki w innych jednostkach niż ostatni pomija.
+ *  Z data połączone ćwiczenia mają jeden szereg. Wyniki zapisane w inny sposób nigdy do niego nie wchodzą, ale też nie znikają: mają własny. */
+export function progress(sessions: Session[], since: number, data?: Data): ExProgress[] {
+  const by = new Map<string, (Result & { from: string })[]>()
   for (const s of sessions.filter((x) => x.endedAt && x.startedAt >= since).sort((a, b) => a.startedAt - b.startedAt)) {
     for (const t of s.blocks.flatMap((b) => b.items)) {
       const sets = t.sets.filter((x) => x.amount > 0)
       if (!sets.length) continue
-      const list = by.get(t.exId) ?? [], prev = list.at(-1)
-      by.set(t.exId, list)
+      const id = data ? canon(data, t.exId) : t.exId, list = by.get(id) ?? [], prev = list.at(-1)
+      by.set(id, list)
       if (prev?.sid === s.id && comparable(prev.ex, t.ex)) { prev.sets = [...prev.sets, ...sets]; prev.best = bestSet(prev.sets) }
-      else list.push({ sid: s.id, at: s.startedAt, approx: s.approx, ex: t.ex, sets, best: bestSet(sets) })
+      else list.push({ from: t.exId, sid: s.id, at: s.startedAt, approx: s.approx, ex: t.ex, sets, best: bestSet(sets) })
     }
   }
-  return [...by].map(([exId, list]) => {
+  const series = (exId: string, list: Result[], apart?: boolean): ExProgress => {
     const last = list.at(-1)!, results = list.filter((r) => comparable(r.ex, last.ex)), first = results[0]!
-    return { exId, name: last.ex.name, results, first, last, trend: results.length < 2 ? 'new' : trendOf(first.best, last.best) }
+    return { exId, name: last.ex.name, results, first, last, trend: results.length < 2 ? 'new' : trendOf(first.best, last.best), ...(apart && { apart }) }
+  }
+  return [...by].flatMap(([exId, list]) => {
+    const out = [series(exId, list)]
+    // Każde z połączonych ćwiczeń, którego ostatni zapis nie pasuje do wspólnego szeregu, dostaje własny.
+    for (const from of new Set(list.map((r) => r.from))) {
+      const own = list.filter((r) => r.from === from), last = own.at(-1)!
+      if (!out.some((p) => comparable(p.last.ex, last.ex))) out.push(series(from === exId ? `${exId}~` : from, list.filter((r) => comparable(r.ex, last.ex)), true))
+    }
+    return out
   })
 }
 
@@ -410,16 +462,12 @@ export function summaryText(data: Data, clientId: string, since: number, now: nu
   out.push('', '## Uwagi trenera i powody niewykonanych serii', '', ...(notes.length ? notes : ['Brak.']))
   out.push('', '## Progres na ćwiczeniach', '', 'Najlepsza seria z pierwszego i ostatniego treningu w tym okresie.', '')
   const best = (r: Result) => `${fmtSets([r.best], r.ex)}${side(r.ex)} (${day(r.at, r.approx)})`
-  const p = progress(list, 0).sort((a, b) => a.name.localeCompare(b.name, 'pl'))
-  out.push(...(p.length ? p.map((x) => `- ${data.exercises[x.exId]?.name ?? x.name} [${catName(data.exercises[x.exId]?.cat ?? x.last.ex.cat)}]: ${x.trend === 'new' ? best(x.last) : `${best(x.first)} → ${best(x.last)}`}. ${TRENDS[x.trend][1]}, treningi z wynikiem: ${x.results.length}`) : ['Brak wyników.']))
+  // Historia niżej ma nazwy z dnia treningu, więc przy połączonych ćwiczeniach mówimy, jak się wtedy nazywały.
+  const also = (x: ExProgress) => { const own = data.exercises[x.exId]?.name ?? x.name, old = [...new Set(x.results.map((r) => r.ex.name))].filter((n) => n !== own); return old.length ? `. W historii też jako: ${old.join(', ')}` : '' }
+  const p = progress(list, 0, data).sort((a, b) => a.name.localeCompare(b.name, 'pl'))
+  out.push(...(p.length ? p.map((x) => `- ${data.exercises[x.exId]?.name ?? x.name} [${catName(data.exercises[x.exId]?.cat ?? x.last.ex.cat)}]: ${x.trend === 'new' ? best(x.last) : `${best(x.first)} → ${best(x.last)}`}. ${TRENDS[x.trend][1]}, treningi z wynikiem: ${x.results.length}${also(x)}`) : ['Brak wyników.']))
   out.push('', '## Historia treningów, od najnowszego', '', ...(list.length ? list.map((s) => `### ${sessionText(s, true)}\n`) : ['Brak treningów.']))
   return `${out.join('\n').trim()}\n`
-}
-export function findExercises(data: Data, q: string, cat = ''): Exercise[] {
-  const words = norm(q).split(/\s+/).filter(Boolean)
-  return alive(data.exercises)
-    .filter((e) => (!cat || e.cat === cat) && words.every((w) => norm([e.name, e.shown ?? '', ...e.aliases].join(' ')).includes(w)))
-    .sort((a, b) => a.name.localeCompare(b.name, 'pl'))
 }
 
 /* ---- wyniki od podopiecznego ---- */
@@ -478,16 +526,16 @@ export function fromClient(data: Data, raw: ClientResult, now: number): Session 
   w.blocks.forEach((b, i) => {
     if (!b) return
     const items = b.items.flatMap((p, j): SessionItem[] => {
-      const e = p && data.exercises[p.exId]
+      const e = p && exOf(data, p.exId)
       if (!p || !e) return []
       const sets = (w.sets?.[`${i}.${j}`] ?? []).map((x, k): SetRec => ({ id: `${w.id}-${i}-${j}-${k}`, amount: x.amount, weight: e.weight === 'none' ? null : x.weight, ...(e.measure === 'repsTime' && { secs: x.secs ?? 0 }), at: x.at, by: 'podopieczny' }))
-      return [{ exId: p.exId, amount: p.amount, ...(p.secs !== undefined && { secs: p.secs }), load: p.load, ...(p.goal !== undefined && { goal: p.goal }), note: p.note ?? '', id: `${w.id}-${i}-${j}`, ex: configOf(e), sets }]
+      return [{ exId: e.id, amount: p.amount, ...(p.secs !== undefined && { secs: p.secs }), load: p.load, ...(p.goal !== undefined && { goal: p.goal }), note: p.note ?? '', id: `${w.id}-${i}-${j}`, ex: configOf(e), sets }]
     })
     if (items.length) blocks.push({ section: b.section, sets: b.sets, rest: b.rest, items })
   })
   // Odpowiedzi o ból tylko o kontuzje tej osoby; opis z profilu u trenera.
   const known = new Map(injuriesOf(data.clients[w.clientId]).map((x) => [x.id, x.text]))
-  const told = (w.check?.pains ?? []).flatMap((p) => (known.has(p.injury) ? [(({ exId, ex: _, ...q }) => ({ ...q, text: known.get(p.injury)!, ...(exId && data.exercises[exId] && { exId, ex: data.exercises[exId]!.name }) }))(p)] : []))
+  const told = (w.check?.pains ?? []).flatMap((p) => (known.has(p.injury) ? [(({ exId, ex: _, ...q }) => ({ ...q, text: known.get(p.injury)!, ...(exId && data.exercises[exId] && { exId: exOf(data, exId)!.id, ex: exOf(data, exId)!.name }) }))(p)] : []))
   const check = w.check ? { at: w.check.at, ...(w.check.ok !== undefined && { ok: w.check.ok }), ...(w.check.note && { note: w.check.note, noteAt: w.check.at }), pains: told } : undefined
   let s: Session = { id: w.id, updatedAt: old?.updatedAt ?? 0, clientId: w.clientId, planId: w.planId, name: w.name || 'Trening', title: w.title ?? '',
     startedAt: w.startedAt, endedAt, blocks, from: 'client', clientV: v, ...(check && { check }), cur: null, rest: null, watch: null }
@@ -505,10 +553,9 @@ export const unseen = (data: Data, now = Date.now()) => alive(data.sessions).fil
 
 /** Ostatnie wykonanie ćwiczenia przez tę osobę, razem z celem, jaki wtedy był. */
 function lastItem(data: Data, clientId: string, exId: string, ex: ExConfig): { s: Session; t: SessionItem; b: Block<SessionItem>; twice: boolean } | null {
-  const past = alive(data.sessions).filter((s) => s.clientId === clientId && s.endedAt).sort((a, b) => b.startedAt - a.startedAt)
+  const past = history(data, clientId), is = matcher(data, exId, ex), own = canon(data, exId)
   for (const s of past) for (const b of s.blocks) for (const t of b.items) {
-    if (t.exId === exId && t.sets.length && t.ex.measure === ex.measure && t.ex.weight === ex.weight && t.ex.unit === ex.unit)
-      return { s, t, b, twice: s.blocks.flatMap((x) => x.items).filter((x) => x.exId === exId).length > 1 }
+    if (t.sets.length && is(t)) return { s, t, b, twice: s.blocks.flatMap((x) => x.items).filter((x) => canon(data, x.exId) === own).length > 1 }
   }
   return null
 }
@@ -517,9 +564,9 @@ function lastItem(data: Data, clientId: string, exId: string, ex: ExConfig): { s
 export function painAt(data: Data, clientId: string, exId: string, ex: ExConfig): Pain | null {
   const lastDone = lastItem(data, clientId, exId, ex)?.s
   if (!lastDone) return null
-  const past = alive(data.sessions).filter((s) => s.clientId === clientId && s.endedAt).sort((a, b) => b.startedAt - a.startedAt)
-  for (const s of past) {
-    const p = s.check?.pains?.find((x) => x.pain && (x.exId === exId || (s === lastDone && !x.exId)))
+  const own = canon(data, exId)
+  for (const s of history(data, clientId)) {
+    const p = s.check?.pains?.find((x) => x.pain && ((x.exId && canon(data, x.exId) === own) || (s === lastDone && !x.exId)))
     if (p) return p
     if (s === lastDone) break
   }

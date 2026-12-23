@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { accessState, canLink, giveLink, linkUrl, takeLink } from './account'
 import type { AccessState } from './cloud'
+import { exOf } from './logic'
 import type { Plan } from './types'
 import { Danger, ui, when } from './ui'
 
@@ -50,7 +51,8 @@ export function SendBox({ id }: { id: string }) {
         <p class="mut">Wysłany {when(p.sentAt)}. Zmiany w tym treningu podopieczny zobaczy od razu.</p>
         <button class="btn s" onClick={() => { const { sentAt: _, ...rest } = p; put(rest); ui.say('Cofnięto wysłanie') }}>Cofnij wysłanie</button>
       </> : <>
-        <button class="btn s" onClick={() => { put({ ...p, sentAt: Date.now() }); ui.say(c.link?.k ? `Wysłano. ${c.name} zobaczy go w swoim linku` : 'Wysłano. Daj jeszcze dostęp przez link na stronie podopiecznego') }}>Wyślij podopiecznemu</button>
+        {/* Po połączeniu ćwiczeń podopieczny ma zobaczyć tę samą nazwę, opis i film co trener. */}
+        <button class="btn s" onClick={() => { put({ ...p, sentAt: Date.now(), blocks: p.blocks.map((b) => ({ ...b, items: b.items.map((t) => ({ ...t, exId: exOf(ui.store.data, t.exId)?.id ?? t.exId })) })) }); ui.say(c.link?.k ? `Wysłano. ${c.name} zobaczy go w swoim linku` : 'Wysłano. Daj jeszcze dostęp przez link na stronie podopiecznego') }}>Wyślij podopiecznemu</button>
         <p class="mut">Podopieczny zobaczy ćwiczenia, serie, ciężary i uwagi przy ćwiczeniach. Nie zobaczy notatek, kontuzji ani historii.</p>
         {!c.link?.k && <p class="mut">{c.name} nie ma jeszcze linku. Dasz go na stronie podopiecznego.</p>}
       </>}

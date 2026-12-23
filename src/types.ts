@@ -15,7 +15,20 @@ export interface ExConfig {
   video?: string
 }
 /** cat: klucz partii startowej albo własna nazwa. wasCats: partie, których nazwę trener zmienił. */
-export interface Exercise extends Doc, ExConfig { aliases: string[]; wasCats?: string[] }
+export interface Exercise extends Doc, ExConfig { aliases: string[]; wasCats?: string[]
+  /** To samo co ćwiczenie o tym id: dokument zostaje, bo wskazują na niego treningi, plany i serwer. Czytać przez canon, nigdy wprost. */
+  into?: string
+  /** Wariant ćwiczenia o tym id: na liście razem, wyniki osobno. Czytać przez mainOf. */
+  base?: string
+  /** Kiedy ostatnio zmieniono into albo base. Rozstrzyga między urządzeniami. */
+  linkAt?: number
+  /** Co po połączeniu dostało ćwiczenie docelowe. Rozłączenie zabiera dokładnie to. */
+  took?: { aliases: string[]; fields: Partial<Pick<ExConfig, 'shown' | 'how' | 'video'>> }
+  /** Odpowiedzi „Różne”: id drugiego ćwiczenia i chwila. Ujemna: odpowiedź cofnięta. Zapisane przy mniejszym id z pary. */
+  diff?: Record<string, number>
+  /** Kiedy trener sam dodał lub zmienił ćwiczenie. Import tego nie ustawia. Świeże nie trafia do „Rzadko używane”. */
+  touched?: number
+}
 /** Pytamy tylko o aktywne. at: ostatnia zmiana, changed: zmiana statusu, named: zmiana opisu. gone: usunięta, odpowiedzi zostają w treningach. */
 export type InjuryStatus = 'active' | 'watch' | 'done'
 export interface Injury { id: string; text: string; since: number; status: InjuryStatus; changed: number; at: number; named?: number; gone?: boolean }

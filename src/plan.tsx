@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks'
 import { hue } from './cats'
 import { Grip, type Slot } from './drag'
 import { ExerciseList, openForm, openMany } from './exercises'
-import { addToPlan, dropItem, editBlock, editItem, fmtSets, fmtWeight, history, joinPrev, lastSets, letters, moveBlock, moveItem, newPlan, newTemplate, loadHint, nextLoad, nf, painAt, painText, norm, range, removeItem, setSection, side, splitItem, stale, startSession, templates, unitOf, usedWeights } from './logic'
+import { addToPlan, dropItem, editBlock, editItem, exOf, fmtSets, fmtWeight, history, joinPrev, lastSets, letters, moveBlock, moveItem, newPlan, newTemplate, loadHint, nextLoad, nf, painAt, painText, norm, range, removeItem, setSection, side, splitItem, stale, startSession, templates, unitOf, usedWeights } from './logic'
 import { Pick } from './pick'
 import { Icon, TipsButton, TipsCard, type Tip } from './tips'
 import type { Exercise, Plan, PlanItem, Range, Session, SetRec } from './types'
@@ -118,7 +118,7 @@ export function PlanView({ id }: { id: string }) {
       : <Pick title="Przerwa" unit="s" list={[0, 30, 45, 60, 75, 90, 120, 150, 180, 240]} step={1} value={{ min: b.rest, max: b.rest }} onPick={(r) => set({ rest: r.min })} />
   })
   const pickItem = (i: number, j: number, f: 'amount' | 'secs' | 'load') => ui.open(() => {
-    const t = plan(id).blocks[i]?.items[j], e = t && ui.store.data.exercises[t.exId]
+    const t = plan(id).blocks[i]?.items[j], e = t && exOf(ui.store.data, t.exId)
     if (!t || !e) return <Sheet title="Ćwiczenie usunięte">{null}</Sheet>
     const set = (x: Partial<PlanItem>) => { put(editItem(plan(id), i, j, x)); ui.close() }
     if (f === 'secs') return <Pick title="Czas powtórzenia" unit="s" step={1} min={0.01} value={{ min: t.secs ?? 5, max: t.secs ?? 5 }} onPick={(r) => set({ secs: r.min })} />
@@ -152,7 +152,7 @@ export function PlanView({ id }: { id: string }) {
               {b.section !== p.blocks[i - 1]?.section && <div class="bh"><b>{b.section}</b></div>}
               <div class={`box${multi ? '' : ' one'}`} data-drag>
                 {multi && <div class="sup num">{grip(`superseria ${lt[i]}, ${b.section}`, i, null)}<span>Superseria {lt[i]}</span>{sets(i)}{rest(i)}</div>}
-                {b.items.map((t, j) => { const e = ui.store.data.exercises[t.exId]; if (!e) return null
+                {b.items.map((t, j) => { const e = exOf(ui.store.data, t.exId); if (!e) return null
                   const last = lastSets(ui.store.data, client, e.id, e), prev = tells(last, t, e) && `ostatnio ${fmtSets(last, e)}`, same = !!last.length && !prev && 'jak ostatnio'
                   const up = client ? nextLoad(ui.store.data, client, t, e) : null
                   return (
@@ -195,13 +195,13 @@ const hintsOn = () => { try { return localStorage.getItem(HINTS) !== 'nie' } cat
 /** Podpowiedzi progresji dla całego treningu naraz. Każdą można też przyjąć osobno przy ćwiczeniu. */
 function Ups({ id, client }: { id: string; client: string }) {
   const ups = (p: Plan) => p.blocks.flatMap((b, i) => b.items.flatMap((t, j) => {
-    const e = ui.store.data.exercises[t.exId], up = e && nextLoad(ui.store.data, client, t, e)
+    const e = exOf(ui.store.data, t.exId), up = e && nextLoad(ui.store.data, client, t, e)
     return up && e ? [{ i, j, e, up }] : []
   }))
   const list = ups(plan(id))
   // Tylko tam, gdzie podpowiedź by była, gdyby nie ból.
   const hurt = [...new Map(plan(id).blocks.flatMap((b) => b.items).map((t) => [t.exId, t])).values()].flatMap((t) => {
-    const e = ui.store.data.exercises[t.exId], p = e && loadHint(ui.store.data, client, t, e) ? painAt(ui.store.data, client, t.exId, e) : null
+    const e = exOf(ui.store.data, t.exId), p = e && loadHint(ui.store.data, client, t, e) ? painAt(ui.store.data, client, t.exId, e) : null
     return p && e ? [{ e, p }] : []
   })
   if (!list.length && !hurt.length) return null
@@ -238,7 +238,7 @@ function Hints({ id, client }: { id: string; client: string }) {
 }
 
 function ItemEdit({ id, i, j }: { id: string; i: number; j: number }) {
-  const p = plan(id), client = p.clientId ?? '', b = p.blocks[i], t = b?.items[j], e = t && ui.store.data.exercises[t.exId]
+  const p = plan(id), client = p.clientId ?? '', b = p.blocks[i], t = b?.items[j], e = t && exOf(ui.store.data, t.exId)
   if (!b || !t || !e) return <Sheet title="Ćwiczenie usunięte">{null}</Sheet>
   const item = (x: Parameters<typeof editItem>[3]) => put(editItem(plan(id), i, j, x)), multi = b.items.length > 1
   const act = (next: Plan, text?: string) => { const before = plan(id); put(next); ui.close(); if (text) ui.say(text, () => put({ ...plan(id), blocks: before.blocks })) }

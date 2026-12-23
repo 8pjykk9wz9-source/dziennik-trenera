@@ -1,6 +1,6 @@
 import { CloudError, type PushResult, type Remote } from './cloud'
 import type { Store } from './store'
-import { PROFILE, type Block, type Check, type Client, type Col, type Doc, type Injury, type Session, type SessionItem } from './types'
+import { PROFILE, type Block, type Check, type Client, type Col, type Doc, type Exercise, type Injury, type Session, type SessionItem } from './types'
 
 /** Łączy dwie wersje treningu. Seria zapisana na dowolnym urządzeniu zostaje, chyba że ktoś ją usunął. */
 export function mergeSessions(a: Session, b: Session): Session {
@@ -55,8 +55,14 @@ export function mergeClients(a: Client, b: Client): Client {
   if (!late.length) return neu
   return { ...neu, ...Object.fromEntries(late.map((f) => [f, old[f]])), edited: { ...neu.edited, ...Object.fromEntries(late.map((f) => [f, old.edited![f]])) } }
 }
+/** Ćwiczenie: wygrywa nowsza wersja, ale połączenia i odpowiedzi „Różne” mają własny czas, więc zmiana kroku na jednym urządzeniu nie cofa porządków z drugiego. */
+export function mergeExercises(a: Exercise, b: Exercise): Exercise {
+  const [neu, old] = a.updatedAt >= b.updatedAt ? [a, b] : [b, a], diff = { ...neu.diff }
+  for (const [k, t] of Object.entries(old.diff ?? {})) if (Math.abs(t) > Math.abs(diff[k] ?? 0)) diff[k] = t
+  return { ...neu, ...((old.linkAt ?? 0) > (neu.linkAt ?? 0) && { into: old.into, base: old.base, took: old.took, linkAt: old.linkAt }), ...((neu.diff || old.diff) && { diff }) }
+}
 export const mergeDocs = (col: Col, a: Doc, b: Doc): Doc =>
-  col === 'sessions' ? mergeSessions(a as Session, b as Session) : col === 'clients' ? mergeClients(a as Client, b as Client) : a.updatedAt >= b.updatedAt ? a : b
+  col === 'sessions' ? mergeSessions(a as Session, b as Session) : col === 'clients' ? mergeClients(a as Client, b as Client) : col === 'exercises' ? mergeExercises(a as Exercise, b as Exercise) : a.updatedAt >= b.updatedAt ? a : b
 
 export interface Api {
   readonly session: { user: string } | null

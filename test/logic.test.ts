@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { addInjury, askPains, closeCheck, painsOf, painText, setPain, addExercises, summaryText, setComment, segment, segments, usedWeights, addToPlan, dropItem, editItem, newTemplate, removeItem, strayPlan, joinPrev, moveItem, newPlan, setSection, stale, whyText, sessionText, addExercise, editSet, finish, findExercises, fmtSets, hasTimer, lastSets, locate, logSet, progress, removeSet, startSession, skipRest, suggest, swapExercise, toggleWatch, trendOf, watchMs } from '../src/logic'
+import { findExercises } from '../src/baza'
+import { addInjury, askPains, closeCheck, painsOf, painText, setPain, addExercises, summaryText, setComment, segment, segments, usedWeights, addToPlan, dropItem, editItem, newTemplate, removeItem, strayPlan, joinPrev, moveItem, newPlan, setSection, stale, whyText, sessionText, addExercise, editSet, finish, fmtSets, hasTimer, lastSets, locate, logSet, progress, removeSet, startSession, skipRest, suggest, swapExercise, toggleWatch, trendOf, watchMs } from '../src/logic'
 import type { Client, Session } from '../src/types'
 import { catList, catName, hue, moveCat, toCat } from '../src/cats'
 import { data, ex } from './fixtures'

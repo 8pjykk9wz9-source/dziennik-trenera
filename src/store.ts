@@ -32,6 +32,8 @@ export class Store {
   failed = false
   owner: string | null = null
   cursor = 0
+  /** Rośnie przy każdej zmianie kolekcji: po nim poznaje się, czy wyliczenia z danych są jeszcze aktualne. */
+  rev: Record<Col, number> = { clients: 0, exercises: 0, plans: 0, sessions: 0 }
   private marks = new Map<string, Mark>()
   private dirty = new Map<string, Entry>()
   private listeners = new Set<() => void>()
@@ -67,6 +69,8 @@ export class Store {
   get saved() { return this.dirty.size === 0 }
 
   put<C extends Col>(col: C, doc: Data[C][string]) { this.putMany([[col, doc]]) }
+  /** Kilka dokumentów razem albo wcale, np. oba ćwiczenia przy łączeniu. */
+  putAll<C extends Col>(col: C, docs: Data[C][string][]) { if (docs.length) this.putMany(docs.map((d) => [col, d])) }
   remove(col: Col, id: string) {
     const d = this.data[col][id]
     if (d) this.putMany([[col, { ...d, deleted: true }]])
@@ -78,6 +82,7 @@ export class Store {
       ;(this.data[col] as Record<string, Doc>)[doc.id] = doc
       return { col, doc }
     })
+    for (const [col] of list) this.rev[col]++
     batch.push(...sync)
     for (const b of batch) this.dirty.set(`${b.col}/${b.doc.id}`, b)
     this.write(batch)
@@ -150,6 +155,7 @@ export class Store {
       STORES.forEach((c) => tx.objectStore(c).clear())
       tx.oncomplete = () => ok(); tx.onabort = () => no(tx.error)
     })
+    for (const c of COLS) this.rev[c]++
     this.data = empty(); this.marks.clear(); this.dirty.clear(); this.owner = null; this.cursor = 0
     this.notify()
   }

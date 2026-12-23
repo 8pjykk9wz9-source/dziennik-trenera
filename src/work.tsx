@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks'
 import { hue } from './cats'
 import { ExerciseList, openForm, openMany } from './exercises'
-import { addExercises, alive, closeCheck, editSet, finish, fmtGoal, fmtSets, fmtWeight, goalOf, hasTimer, lastSets, letters, locate, logSet, nf, range, removeSet, setComment, setCount, side, skipRest, suggest, swapExercise, toggleWatch, unitOf, usedWeights, videoUrl, watchMs, whyText, type Draft } from './logic'
+import { addExercises, alive, closeCheck, editSet, exOf, finish, fmtGoal, fmtSets, fmtWeight, goalOf, hasTimer, lastSets, letters, locate, logSet, nf, range, removeSet, setComment, setCount, side, skipRest, suggest, swapExercise, toggleWatch, unitOf, usedWeights, videoUrl, watchMs, whyText, type Draft } from './logic'
 import { CheckForm } from './injury'
 import { Pick } from './pick'
 import { beep, keepAwake, unlockSound } from './sound'
@@ -233,7 +233,7 @@ function ItemSheet({ id, item }: { id: string; item: string }) {
   const at = locate(session(id), item)
   if (!at) return <Sheet title="Ćwiczenie usunięte">{null}</Sheet>
   // Film dodany do bazy już po rozpoczęciu treningu też się pokaże.
-  const { t, b } = at, film = videoUrl(t.ex.video ?? ui.store.data.exercises[t.exId]?.video)
+  const { t, b } = at, film = videoUrl(t.ex.video ?? exOf(ui.store.data, t.exId)?.video)
   const skip = () => { const before = session(id); save(skipRest(before, item)); ui.close(); ui.say(t.sets.length ? 'Zakończono ćwiczenie' : 'Pominięto ćwiczenie', () => { const now = session(id); save({ ...now, blocks: before.blocks, cur: before.cur }) }) }
   return (
     <Sheet title={t.ex.name}>
