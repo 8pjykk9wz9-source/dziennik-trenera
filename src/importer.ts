@@ -270,11 +270,18 @@ export function analyzeNow(data: Data, file: ImportFile): Analysis { const g = a
 
 /* ---- osoby i treningi ---- */
 const personId = (p: FilePerson) => `imp-k-${hash(keyOf(p.name))}`
-/** Osoby w aplikacji, które mogą być osobą z pliku: to samo imię, wczytana kiedyś pod tym imieniem albo mająca już trening z tego pliku. Trener mógł zmienić imię. */
+/** Osoby w aplikacji, które mogą być osobą z pliku: to samo imię, wczytana kiedyś pod tym imieniem albo mająca już trening z tego pliku. Trener mógł zmienić imię.
+ *  Sama nazwa „#1” nic nie znaczy, bo ma ją każdy: trening musi mieć też te same ćwiczenia i wyniki. */
 export function namesakes(data: Data, p: FilePerson): Client[] {
-  const id = personId(p), made = new Map<string, Set<string>>()
-  for (const s of alive(data.sessions)) if (s.id.startsWith('imp-s-')) made.set(s.clientId, (made.get(s.clientId) ?? new Set()).add(s.id))
-  return alive(data.clients).filter((c) => keyOf(c.name) === keyOf(p.name) || c.id === id || (c.id.startsWith(`${id}-`) && /^\d+$/.test(c.id.slice(id.length + 1))) || (made.has(c.id) && sessionIds(c.id, p.workouts).some((x) => made.get(c.id)!.has(x))))
+  const id = personId(p), made = new Set(alive(data.sessions).filter((s) => s.id.startsWith('imp-s-')).map((s) => s.clientId))
+  const held = (cid: string) => sessionIds(cid, p.workouts).some((x, i) => {
+    const s = data.sessions[x], w = p.workouts[i]!
+    if (!s || s.deleted || s.clientId !== cid) return false
+    const items = s.blocks.flatMap((b) => b.items), got = results(items.flatMap((t) => t.sets))
+    return !!got && got === results(w.items.flatMap((t) => setsOf(t).sets)) && items.length === w.items.length && items.every((t, q) => t.id === itemId(x, q, w.items[q]!))
+  })
+  const same = (c: Client) => Number(keyOf(c.name) === keyOf(p.name))
+  return alive(data.clients).filter((c) => keyOf(c.name) === keyOf(p.name) || c.id === id || (c.id.startsWith(`${id}-`) && /^\d+$/.test(c.id.slice(id.length + 1))) || (made.has(c.id) && held(c.id))).sort((a, b) => same(b) - same(a))
 }
 function newClientId(data: Data, p: FilePerson): string {
   const id = personId(p)
@@ -284,6 +291,7 @@ const sessionIds = (cid: string, list: FileWorkout[]) => {
   const seen = new Map<string, number>()
   return list.map((w) => { const k = [cid, keyOf(w.name), keyOf(w.title), w.date].join('\n'), n = (seen.get(k) ?? 0) + 1; seen.set(k, n); return `imp-s-${hash(`${k}\n${n}`)}` })
 }
+const itemId = (sid: string, q: number, t: FileItem) => `${sid}-${q}-${hash(keyOf(t.ex.name)).slice(0, 7)}`
 const results = (sets: { amount: number | null; weight: number | null; secs?: number }[]) => sets.map((s) => `${s.weight ?? ''}x${s.amount ?? ''}x${s.secs ?? ''}`).join()
 /** Co zrobić z każdym treningiem: new: dodać, present: już jest, changed: już jest, ale z innymi wynikami, twin: podobny trening pod tą samą nazwą. */
 export type Fate = 'new' | 'present' | 'changed' | 'twin'
@@ -362,6 +370,9 @@ export interface Undo { at: number; text: string; clients: [string, string][]; s
 export interface Built { docs: [Col, Doc][]; undo: Undo; people: number; sessions: number; exercises: number; sets: number; skipped: { present: number; changed: number; twin: number } }
 const FILL = ['shown', 'how', 'video'] as const
 
+/** Osoby z pliku, które mają trafić do tej samej osoby w aplikacji. Ich treningi „#1” zastąpiłyby się nawzajem. */
+export function doubled(people: (string | null)[]): number[] { return people.flatMap((x, i) => (x && x !== 'new' && people.some((y, k) => k !== i && y === x) ? [i] : [])) }
+
 /** Które puste pola istniejących ćwiczeń uzupełni plik. Widzą je podopieczni, więc mówimy o tym przed zapisem. */
 export function willFill(data: Data, a: Analysis, answers: Choices['answers']): { id: string; fields: typeof FILL[number][] }[] {
   const out = new Map<string, Set<typeof FILL[number]>>()
@@ -393,6 +404,8 @@ export function build(data: Data, a: Analysis, c: Choices, now: number): Built {
   const w: Data = { ...data, exercises: { ...data.exercises } }, put = (list: Exercise[]) => { for (const e of list) w.exercises[e.id] = e }
   const clients: Client[] = [], picked: { p: FilePerson; cid: string; ids: string[]; at: number[]; add: number[] }[] = [], skipped = { present: 0, changed: 0, twin: 0 }
   const hues = Object.keys(data.clients).length
+  const twice = doubled(c.people)
+  if (twice.length) throw new Error(`Do jednej osoby można dodać tylko jedną osobę z pliku: ${twice.map((i) => a.file.people[i]!.name).join(', ')}.`)
   a.file.people.forEach((p, i) => {
     const to = c.people[i] ?? 'new', cid = to === 'new' ? newClientId(data, p) : to, f = fates(data, a, p, to === 'new' ? null : to), add: number[] = []
     f.fate.forEach((x, k) => { if (x === 'new' || (x === 'twin' && c.twins)) add.push(k); else skipped[x]++ })
@@ -433,7 +446,7 @@ export function build(data: Data, a: Analysis, c: Choices, now: number): Built {
       const e = w.exercises[a.of.get(t)!.id]!, g = `${t.section}\n${t.group}`, { sets, said } = setsOf(t)
       if (!t.group || g !== last) blocks.push({ section: t.section, sets: t.sets ?? { min: Math.max(1, sets.length), max: Math.max(1, sets.length) }, rest: t.rest, items: [] })
       last = g
-      const b = blocks.at(-1)!, tid = `${id}-${q}-${hash(keyOf(t.ex.name)).slice(0, 7)}`, comment = [t.remark, ...said].filter(Boolean).join('; '), goal = t.sets && t.sets.max !== b.sets.max ? t.sets.max : undefined
+      const b = blocks.at(-1)!, tid = itemId(id, q, t), comment = [t.remark, ...said].filter(Boolean).join('; '), goal = t.sets && t.sets.max !== b.sets.max ? t.sets.max : undefined
       if (!b.rest) b.rest = t.rest
       count += sets.length
       // Kopia ustawień jak zawsze, ale sposób zapisu wyniku jest ten z notatek.

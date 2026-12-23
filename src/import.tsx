@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks'
 import { syncNow } from './account'
 import { describe, times, useText } from './exercises'
 import { hue } from './cats'
-import { analyze, build, fates, IMPORT_APP, keyOf, namesakes, readImport, revert, willFill, type Analysis, type Built, type Fate, type ImportFile, type Problem, type Undo, type Unit } from './importer'
+import { analyze, build, doubled, fates, IMPORT_APP, keyOf, namesakes, readImport, revert, willFill, type Analysis, type Built, type Fate, type ImportFile, type Problem, type Undo, type Unit } from './importer'
 import { forget, past, remember } from './importy'
 import { history } from './logic'
 import type { Client } from './types'
@@ -89,15 +89,15 @@ function Ready({ file, warns }: { file: ImportFile; warns: Problem[] }) {
   /** Dla każdej osoby: imiennicy i co stanie się z treningami po dodaniu do każdego z nich. */
   const rows = useMemo(() => a?.file.people.map((p, i) => {
     const count = (cid: string | null) => { const n: Record<Fate, number> = { new: 0, present: 0, changed: 0, twin: 0 }; for (const f of fates(data, a, p, cid).fate) n[f]++; return n }
-    const to = namesakes(data, p).map((c) => ({ c, n: count(c.id) })), seen = to.filter((x) => x.n.present + x.n.changed > 0).sort((x, y) => y.n.present + y.n.changed - x.n.present - x.n.changed)[0]
+    const to = namesakes(data, p).map((c) => ({ c, n: count(c.id) })), seen = to.filter((x) => keyOf(x.c.name) === keyOf(p.name) && x.n.present + x.n.changed > 0).sort((x, y) => y.n.present + y.n.changed - x.n.present - x.n.changed)[0]
     // Wybór robimy sami tylko wtedy, gdy ta osoba ma już treningi z tego pliku i nadal tak samo na imię.
-    return { p, i, to, fresh: count(null), auto: to.length ? (seen && keyOf(seen.c.name) === keyOf(p.name) ? seen.c.id : null) : 'new' }
+    return { p, i, to, fresh: count(null), auto: to.length ? seen?.c.id ?? null : 'new' }
   }) ?? [], [a])
   if (done) return <Finished b={done} asks={(a?.asks ?? []).filter((u) => !answers[u.key]).length} />
   if (!a) return <Sheet title="Import notatek" hold><p role="status">Rozpoznaję ćwiczenia…</p><div class="prog" role="progressbar" aria-label="Postęp" aria-valuenow={Math.round(part * 100)}><i style={{ width: `${part * 100}%` }} /></div></Sheet>
 
   const pick = (r: typeof rows[number]) => people[r.i] ?? r.auto, now = (r: typeof rows[number]) => { const to = pick(r); return r.to.find((x) => x.c.id === to)?.n ?? r.fresh }
-  const open = rows.filter((r) => !pick(r)), clash = rows.filter((r) => r.to.length), calm = rows.filter((r) => !r.to.length), sum = (f: Fate) => rows.reduce((n, r) => n + (pick(r) ? now(r)[f] : 0), 0)
+  const twice = doubled(rows.map(pick)), open = rows.filter((r) => !pick(r)), clash = rows.filter((r) => r.to.length), calm = rows.filter((r) => !r.to.length), sum = (f: Fate) => rows.reduce((n, r) => n + (pick(r) ? now(r)[f] : 0), 0)
   const fresh = a.units.filter((u) => u.doc && !u.into && !u.ask), odd = a.units.filter((u) => u.into), known = a.units.filter((u) => !u.doc), all = rows.reduce((n, r) => n + r.p.workouts.length, 0), left = a.asks.filter((u) => !answers[u.key]).length
   const fills = sum('new') || !file.people.length ? willFill(data, a, answers) : []
   const save = () => {
@@ -115,7 +115,8 @@ function Ready({ file, warns }: { file: ImportFile; warns: Problem[] }) {
   return (
     <Sheet title="Import notatek" hold foot={<>
       {!!open.length && <p class="mut" role="status">Najpierw wybierz, do kogo dodać: {open.map((r) => r.p.name).join(', ')}</p>}
-      <button class="btn" disabled={busy || !!open.length} onClick={save}>{busy ? 'Wczytuję…' : 'Wczytaj'}</button></>}>
+      {!!twice.length && <p class="err" role="alert">Do jednej osoby można dodać tylko jedną osobę z pliku. Zmień wybór: {twice.map((i) => file.people[i]!.name).join(', ')}. Jeśli to ta sama osoba, połącz ją w pliku.</p>}
+      <button class="btn" disabled={busy || !!open.length || !!twice.length} onClick={save}>{busy ? 'Wczytuję…' : 'Wczytaj'}</button></>}>
       {note && <p class="err" role="alert">{note}</p>}
       <p class="mut">To podgląd. Nic nie jest jeszcze zapisane.</p>
       <dl class="sum"><div><dt>Osoby</dt><dd>{rows.length}</dd></div><div><dt>Treningi</dt><dd>{all}</dd></div><div><dt>Nowe ćwiczenia</dt><dd>{fresh.length + a.asks.filter((u) => answers[u.key] !== 'same').length}</dd></div></dl>

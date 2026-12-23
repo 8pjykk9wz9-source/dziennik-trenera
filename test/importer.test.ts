@@ -4,7 +4,7 @@ import sample from '../docs/import/przyklad.json'
 import prompt from '../docs/import/POLECENIE-DLA-CLAUDE.md?raw'
 import notes from './import/notatki-zmyslone.json'
 import { join, readAliases, separate, tidy, usage, visible } from '../src/baza'
-import { analyzeNow, build, fates, isImport, namesakes, readImport, revert, times, willFill, type Built, type Choices, type FileWorkout, type ImportFile } from '../src/importer'
+import { analyzeNow, build, doubled, fates, isImport, namesakes, readImport, revert, times, willFill, type Built, type Choices, type FileWorkout, type ImportFile } from '../src/importer'
 import { claim, forget, past, remember } from '../src/importy'
 import { canon, editSet, fmtSets, lastSets, mainOf, nextLoad, progress, sessionText } from '../src/logic'
 import { mergeDocs } from '../src/sync'
@@ -244,6 +244,20 @@ describe('poprawki po przeglądzie', () => {
   it('osoba ze zmienionym imieniem: pytanie zamiast duplikatu', () => {
     const d = base(), j = one('A', {}); load(d, j); const c = Object.values(d.clients)[0]!, p = read(j).people[0]!; d.clients[c.id] = { ...c, name: 'Ada Kowalska' }; expect(namesakes(d, p).map((x) => x.id)).toEqual([c.id]); expect(load(d, j).docs).toEqual([]); expect(live(d).clients).toBe(1)
     const k = base(); k.clients.k = { id: 'k', updatedAt: 1, name: 'Ada', hue: 0, note: '' }; load(k, j); k.clients.k = { ...k.clients.k, name: 'Ada K' }; expect(namesakes(k, p).map((x) => x.id)).toEqual(['k'])
+  })
+  it('sam numer treningu nie robi z obcych osób „może ta sama”', () => {
+    const who = (l: [string, number, number][], date?: string) => F([E('A')], l.map(([name, n, w]) => ({ name, workouts: Array.from({ length: n }, (_, i) => W(`#${i + 1}`, [T('A', { sets: [{ amount: 8, weight: w + i }] })], { date })) })))
+    for (const date of [undefined, '2026-05']) {
+      const d = base(), j = who([['Ola', 3, 60], ['Ada', 5, 30], ['Ewa', 2, 10]], date); load(d, j)
+      expect(namesakes(d, read(who([['Iza', 4, 20]], date)).people[0]!)).toEqual([])
+      for (const p of read(j).people) expect(namesakes(d, p).map((c) => c.name)).toEqual([p.name])
+    }
+  })
+  it('dwie osoby z pliku nie trafią do jednej: ich treningi by się zastąpiły', () => {
+    const w = (a: number) => [W('#1', [T('A', { sets: [{ amount: a }] })])], d = base(), a = analyzeNow(d, read(F([E('A')], [{ name: 'Ola', workouts: w(8) }, { name: 'Ola K', workouts: w(9) }])))
+    d.clients.k = { id: 'k', updatedAt: 1, name: 'Ola', hue: 0, note: '' }
+    expect(doubled(['k', 'k'])).toEqual([0, 1]); expect(doubled(['new', 'new'])).toEqual([]); expect(doubled(['k', 'new', null, null])).toEqual([])
+    expect(() => build(d, a, { answers: {}, people: ['k', 'k'], twins: false }, NOW)).toThrow(/Ola, Ola K/); expect(build(d, a, { answers: {}, people: ['k', 'new'], twins: false }, NOW).sessions).toBe(2)
   })
   it('znaki, których baza w chmurze nie przyjmie, znikają, a za długie pola są błędem', () => {
     const r = readImport(F([E('Bench\u0000 press \ud83d', { aliases: ['wyc\u0001isk \udc00'], clientDescription: 'Opis 💪' })], [{ name: 'A\u0000da', workouts: [W('#1', [T('Bench press', { remark: 'ok\u0000' })])] }]), NOW); expect(r.errors).toEqual([]); expect(r.file!.exercises[0]).toMatchObject({ name: 'Bench press', aliases: ['wycisk'], how: 'Opis 💪' }); expect(JSON.stringify(r.file)).not.toMatch(/\\u0000|\\ud/i)
