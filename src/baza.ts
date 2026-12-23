@@ -146,9 +146,12 @@ export interface Pair { keep: Exercise; other: Exercise; main: string; match: Ma
 export function tidy(data: Data, uses: Uses, max = 5, skip: ReadonlySet<string> = new Set()): { pairs: Pair[]; total: number } {
   const m = matcher(data), n = (e: Exercise) => useOf(uses, e.id).n, order = { same: 0, likely: 1, variant: 2, different: 3 }, all: Pair[] = []
   const kids = new Set(visible(data).filter((e) => e.base).map((e) => mainOf(data, e.id)))
+  // „Różne” obowiązuje też po późniejszym połączeniu, a przy wariantach dla całej rodziny: nie pytamy o to samo z każdym wariantem osobno.
+  const apart = new Set<string>(), pair = (a: string, b: string) => [a, b].sort().join(' ')
+  for (const e of alive(data.exercises)) for (const [id, t] of Object.entries(e.diff ?? {})) if (t > 0) apart.add(pair(canon(data, e.id), canon(data, id))).add(`~${pair(mainOf(data, e.id), mainOf(data, id))}`)
   for (const x of m.entries.values()) for (const h of m.find(x, 12, 'variant', x.id)) {
     const a = x.e, b = h.entry.e
-    if (a.id > b.id || skip.has(`${a.id} ${b.id}`) || isDiffer(data, a.id, b.id) || mainOf(data, a.id) === mainOf(data, b.id) || (h.verdict === 'variant' && a.cat !== b.cat)) continue
+    if (a.id > b.id || skip.has(`${a.id} ${b.id}`) || apart.has(pair(a.id, b.id)) || mainOf(data, a.id) === mainOf(data, b.id) || (h.verdict === 'variant' && (a.cat !== b.cat || apart.has(`~${pair(mainOf(data, a.id), mainOf(data, b.id))}`)))) continue
     const [keep, other] = n(b) > n(a) || (n(b) === n(a) && b.name.length < a.name.length) ? [b, a] : [a, b], size = (e: Exercise) => parse(e.name).seq.length
     const main = kids.has(keep.id) !== kids.has(other.id) ? (kids.has(keep.id) ? keep : other) : size(other) < size(keep) ? other : keep
     all.push({ keep, other, main: main.id, match: h })

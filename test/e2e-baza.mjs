@@ -6,9 +6,9 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { devices, webkit } from 'playwright'
 const SHIFT = Number(process.env.PORT_SHIFT ?? 0), [shots] = process.argv.slice(2), URL_ = `http://localhost:${4194 + SHIFT}/`, DAY = 86400000, now = Date.now()
-const NAMES = [['rdl', 'SL RDL', 'hinge', 9], ['rdl2', 'Single leg RDL', 'hinge', 3], ['db', 'DB bench press', 'hpush', 8], ['bb', 'BB bench press', 'hpush', 6], ['inc', 'Incline DB bench press', 'hpush', 2], ['row', 'Seated cable row', 'hpull', 7],
-  ['pull', 'Pull up', 'vpull', 5], ['squat', 'BB back squat', 'squat', 6], ['plank', 'Copenhagen plank', 'core', 4], ['curl', 'DB biceps curl', 'arms', 3], ['fly', 'Cable fly', 'hpush', 2],
-  ['r1', 'Pallof press', 'core', 1], ['r2', 'Sled push', 'squat', 1], ['r3', 'Farmer walk', 'core', 0], ['r4', 'Box jump', 'squat', 0], ['r5', 'Bear crawl', 'core', 0], ['r6', 'Battle ropes', 'core', 0]]
+const NAMES = [['rdl', 'SL RDL', 'ham', 9], ['rdl2', 'Single leg RDL', 'ham', 3], ['db', 'DB bench press', 'hpush', 8], ['bb', 'BB bench press', 'hpush', 6], ['inc', 'Incline DB bench press', 'hpush', 2], ['row', 'Seated cable row', 'hpull', 7],
+  ['pull', 'Pull up', 'vpull', 5], ['squat', 'BB back squat', 'knee', 6], ['plank', 'Copenhagen plank', 'core', 4], ['curl', 'DB biceps curl', 'bi', 3], ['fly', 'Cable fly', 'hpush', 2],
+  ['r1', 'Pallof press', 'core', 1], ['r2', 'Sled push', 'knee', 1], ['r3', 'Farmer walk', 'core', 0], ['r4', 'Box jump', 'knee', 0], ['r5', 'Bear crawl', 'core', 0], ['r6', 'Battle ropes', 'core', 0]]
 const exercises = NAMES.map(([id, name, cat], i) => ({ id, updatedAt: 1, name, aliases: [], cat, measure: id === 'plank' ? 'time' : 'reps', weight: id === 'plank' || id === 'pull' ? 'none' : 'total', unit: 'kg', step: 2.5, perSide: false, rir: false, ...(id === 'rdl2' && { how: 'Plecy proste', video: 'https://example.test/film' }) }))
 const sessions = NAMES.flatMap(([id, , , n], i) => Array.from({ length: n }, (_, k) => {
   const e = exercises[i], at = now - (n === 1 ? 400 : (k + 1) * 3 + (id === 'rdl2' ? 1 : 0)) * DAY

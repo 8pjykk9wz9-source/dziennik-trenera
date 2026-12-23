@@ -42,11 +42,12 @@ function Card({ p, done, answer }: { p: Pair; done?: Done; answer: (d: Done | nu
 /** Krótka porcja par do rozstrzygnięcia. Nic nie dzieje się samo, a każdą odpowiedź można cofnąć. */
 export function TidySheet() {
   const [seen] = useState(() => new Set<string>()), take = () => { const t = tidy(ui.store.data, uses(), 5, seen); t.pairs.forEach((p) => seen.add(pairKey(p))); return t }
-  const [batch, setBatch] = useState(take), [done, setDone] = useState<Record<string, Done>>({}), left = batch.total - batch.pairs.length
+  const [batch, setBatch] = useState(take), [done, setDone] = useState<Record<string, Done>>({}), left = batch.total - batch.pairs.length, ready = batch.pairs.every((p) => done[pairKey(p)])
+  const [passed, setPassed] = useState(false)
   return (
-    <Sheet title="Porządek w ćwiczeniach" foot={left > 0 ? <div class="two"><button class="btn s" onClick={() => ui.close()}>Na dziś dość</button><button class="btn" onClick={() => { setBatch(take()); setDone({}); document.querySelector('.sheet .bd')?.scrollTo(0, 0) }}>Kolejne</button></div> : <button class="btn" onClick={() => ui.close()}>Gotowe</button>}>
+    <Sheet title="Porządek w ćwiczeniach" foot={left > 0 ? <div class="two"><button class="btn s" onClick={() => ui.close()}>Na dziś dość</button><button class={ready ? 'btn' : 'btn s'} onClick={() => { if (!ready) setPassed(true); setBatch(take()); setDone({}); document.querySelector('.sheet .bd')?.scrollTo(0, 0) }}>Kolejne</button></div> : <button class="btn" onClick={() => ui.close()}>Gotowe</button>}>
       {batch.pairs.length ? <p class="mut"><b>To samo</b>: jedno ćwiczenie, dwie nazwy. <b>Wariant</b>: razem na liście, wyniki osobno. <b>Różne</b>: nie zapytam więcej.</p>
-        : <section class="empty"><h2>Wszystko uporządkowane</h2><p>Nie widzę podobnych ćwiczeń do rozstrzygnięcia. Inne połączysz w ustawieniach ćwiczenia.</p></section>}
+        : <section class="empty"><h2>{passed ? 'To wszystko na teraz' : 'Wszystko uporządkowane'}</h2><p>{passed ? 'Pominięte pary pokażę następnym razem.' : 'Nie widzę podobnych ćwiczeń do rozstrzygnięcia. Inne połączysz w ustawieniach ćwiczenia.'}</p></section>}
       {batch.pairs.map((p) => { const k = pairKey(p); return <Card key={k} p={p} done={done[k]} answer={(d) => setDone((all) => { const { [k]: _, ...rest } = all; return d ? { ...rest, [k]: d } : rest })} /> })}
     </Sheet>
   )

@@ -118,7 +118,7 @@ select{width:100%;min-height:48px;border:0;border-radius:14px;background:var(--p
 .vb{flex:none;width:72px;border-radius:18px;background:var(--pl);display:grid;place-content:center;justify-items:center;line-height:1.15}.vb small{font-size:12px}
 .row.quiet{background:none;box-shadow:inset 0 0 0 1px var(--pl2)}.list .lab{margin:6px 0 -2px}
 .sim{display:grid;grid-template-columns:14px minmax(0,1fr);gap:8px 12px;align-items:center;background:var(--pl);border-radius:18px;padding:10px 14px 12px}.sim b,.duo b{display:block;font-weight:620;overflow-wrap:anywhere}.sim small,.duo small{display:block}.sim .two{grid-column:1/-1}.sim .chip,.ask .duo{background:var(--pl2)}
-.duo{display:flex;align-items:center;gap:12px;width:100%;padding:8px 12px;border-radius:14px}.ask .duo[aria-pressed=true]{box-shadow:inset 0 0 0 2px currentColor}
+.duo{display:flex;align-items:center;gap:12px;width:100%;padding:8px 12px;border-radius:14px}div.duo{padding:2px 0}.ask div.duo{background:none}.ask .duo[aria-pressed=true]{box-shadow:inset 0 0 0 2px currentColor}
 .trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.trio .chip{padding:0 6px}.after .chip{flex:none}
 /* Komputer */
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

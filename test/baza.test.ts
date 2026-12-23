@@ -131,5 +131,9 @@ describe('lista, zamiana i porządek', () => {
     const t = tidy(d, usage(d)); expect(t.pairs.map((p) => [p.keep.id, p.other.id, p.match.verdict])).toEqual([['2', '1', 'same'], ['3', '4', 'variant']]); expect(tidy(d, usage(d), 5, new Set(t.pairs.map(pairKey))).total).toBe(0)
     put(d, differ(d, '1', '2', 1)); put(d, setBase(d, '3', '4', 1)); expect(tidy(d, usage(d))).toEqual({ pairs: [], total: 0 })
   })
+  it('„Różne” wobec jednego wariantu wystarcza dla całej rodziny i przetrwa późniejsze połączenie', () => {
+    const d = base(ex('1', { name: 'DB bench press' }), ex('2', { name: 'BB bench press' }), ex('3', { name: 'Incline DB bench press' })); put(d, setBase(d, '2', '1', 1)); put(d, differ(d, '3', '1', 1)); expect(tidy(d, usage(d)).total).toBe(0)
+    put(d, setBase(d, '2', null, 2)); put(d, join(d, '1', '2', 3)); expect(tidy(d, usage(d)).total).toBe(0)
+  })
   it('użycie połączonych się sumuje, a jeden trening to jeden trening', () => { const d = base(ex('a'), ex('b')); did(d, '1', 1, 'a', 1, 1); did(d, '2', 2, 'b', 1, 1); put(d, join(d, 'a', 'b', 1)); expect(useOf(usage(d, 'k'), 'b')).toMatchObject({ n: 2, mine: 2, last: 2 }); expect(useOf(usage(d), 'a').n).toBe(0) })
 })
