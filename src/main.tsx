@@ -235,7 +235,7 @@ function Library() {
   return (
     <>
       <header><h1>Ćwiczenia</h1>{alive(ui.store.data.exercises).length > 1 && <button class="chip" aria-label="Porządek w ćwiczeniach" onClick={() => ui.open(() => <TidySheet />)}>Porządek</button>}</header>
-      <main class="lib"><ExerciseList manage onPick={(e) => openForm(e, false, () => ui.close())} onNew={(e) => openForm(e, true, () => ui.close())} /></main>
+      <main class="lib"><ExerciseList manage onPick={(e) => openForm(e, false, () => ui.close())} onNew={(e) => openForm(e, true, (x) => { ui.close(); ui.say(`Na liście: ${x.name}`) })} /></main>
       <Tabs at="lib" />
     </>
   )
