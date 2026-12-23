@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
-import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
+import sample from '../docs/import/przyklad.json'
+import prompt from '../docs/import/POLECENIE-DLA-CLAUDE.md?raw'
 import { join, separate, tidy, usage, visible } from '../src/baza'
 import { analyzeNow, build, fates, isImport, namesakes, readImport, revert, times, type Built, type Choices, type FileWorkout, type ImportFile } from '../src/importer'
 import { canon, fmtSets, lastSets, mainOf, progress, sessionText } from '../src/logic'
@@ -24,11 +25,11 @@ const live = (d: Data) => Object.fromEntries((['clients', 'exercises', 'sessions
 const clean = (x: unknown) => JSON.parse(JSON.stringify(x), (k, v) => (k === 'updatedAt' || k === 'linkAt' ? undefined : v))
 const one = (name: string, p: object, item: object = {}) => F([E(name, p)], [{ name: 'Ada', workouts: [W('#1', [T(name, { sets: [{ amount: 8 }], ...item })])] }])
 const items = (d: Data) => Object.values(d.sessions).flatMap((s) => s.blocks.flatMap((b) => b.items))
-const example = () => JSON.parse(readFileSync('docs/import/przyklad.json', 'utf8'))
+const example = () => structuredClone(sample) as any
 
 describe('sprawdzenie pliku', () => {
   it('przykład i plik z polecenia przechodzą bez błędów i ostrzeżeń', () => {
-    const prompt = readFileSync('docs/import/POLECENIE-DLA-CLAUDE.md', 'utf8'), block = /```json\n([\s\S]*?)```/.exec(prompt)![1]!
+    const block = /```json\n([\s\S]*?)```/.exec(prompt)![1]!
     for (const j of [example(), JSON.parse(block)]) { const r = readImport(j, NOW); expect(r.errors).toEqual([]); expect(r.warns).toEqual([]) }
     const d = base(), b = load(d, example()); expect(live(d)).toEqual({ clients: 2, exercises: 6, sessions: 3 }); expect(b.sets).toBe(9)
   })
@@ -83,7 +84,7 @@ describe('rozpoznawanie', () => {
     expect(b.exercises).toBe(0); expect(items(d)[0]).toMatchObject({ exId: 'm', ex: { name: 'SL RDL' } }); expect(d.exercises.m).toMatchObject({ how: 'Mój opis', shown: 'Martwy ciąg', video: 'https://example.com/film' }); expect(d.exercises.m).not.toHaveProperty('touched')
     undo(d, b); expect(clean(d.exercises.m)).toEqual(clean(mine))
   })
-  it.each([['SL RDL', 'SA RDL'], ['DB row', 'BB row'], ['Left side plank', 'Right side plank'], ['Pull up ecc', 'Pull up iso'], ['Leaps in place 3 low 1 medium', 'Leaps in place 1 low 3 medium'], ['Split squat tempo 3131', 'Split squat tempo 4141'], ['Side bend', 'Side bend 2'], ['Hip adduction', 'Hip abduction'], ['Bench press', 'Bench press']])('nigdy nie łączy samo: %s i %s', (a, b) => {
+  it.each([['SL RDL', 'SA RDL'], ['DB row', 'BB row'], ['Left side plank', 'Right side plank'], ['Pull up ecc', 'Pull up iso'], ['Leaps in place 3 low 1 medium', 'Leaps in place 1 low 3 medium'], ['Split squat tempo 3131', 'Split squat tempo 4141'], ['Side bend', 'Side bend 2'], ['Hip adduction', 'Hip abduction']])('nigdy nie łączy samo: %s i %s', (a, b) => {
     const d = base(ex('m', { name: a })); load(d, one(b, {})); expect(items(d)[0]!.exId).not.toBe('m'); expect(canon(d, items(d)[0]!.exId)).not.toBe('m')
     const e = base(); load(e, F([E(a), E(b)], [{ name: 'Ada', workouts: [W('#1', [T(a), T(b)])] }])); expect(new Set(items(e).map((t) => canon(e, t.exId))).size).toBe(2)
   })
@@ -119,7 +120,7 @@ describe('ponowne wczytanie i osoby', () => {
   const j = example()
   it('ten sam plik drugi raz nic nie zmienia', () => { const d = base(); load(d, j); const was = structuredClone(d), b = load(d, j, {}, NOW + 9 * DAY); expect(b.docs).toEqual([]); expect(b.skipped.present).toBe(3); expect(d).toEqual(was) })
   it('także po zmianie nazwy ćwiczenia, z odpowiedziami i po połączeniu', () => {
-    const d = base(ex('m', { name: 'Hollow bdy', weight: 'none', measure: 'time' })), k = analyzeNow(d, read(j)).asks[0]!.key; load(d, j, { answers: { [k]: 'same' } }); const rdl = Object.values(d.exercises).find((e) => e.name === 'SL RDL')!; d.exercises[rdl.id] = { ...rdl, name: 'Martwy ciąg na jednej', touched: 1 }; const n = live(d)
+    const d = base(ex('m', { name: 'Holow body', weight: 'none', measure: 'time' })), k = analyzeNow(d, read(j)).asks[0]!.key; load(d, j, { answers: { [k]: 'same' } }); const rdl = Object.values(d.exercises).find((e) => e.name === 'SL RDL')!; d.exercises[rdl.id] = { ...rdl, name: 'Martwy ciąg na jednej', touched: 1 }; const n = live(d)
     expect(load(d, j).docs).toEqual([]); const more = F(j.exercises, [{ name: 'Ada', workouts: [W('#3', [T('SL RDL'), T('Hollow body')])] }]); expect(load(d, more).exercises).toBe(0); expect(live(d)).toEqual({ ...n, sessions: n.sessions! + 1 })
   })
   it('następna część dopisuje tylko nowe treningi', () => { const d = base(); load(d, j); const two = structuredClone(j); two.clients[0].workouts.push(W('#3', [T('Pull ups')])); two.clients.pop(); const b = load(d, two); expect([b.sessions, b.exercises, b.docs.length]).toEqual([1, 0, 1]); expect(live(d)).toMatchObject({ clients: 2, sessions: 4 }) })

@@ -7,7 +7,7 @@
 import { differ, join, matcher, separate, type Entry } from './baza'
 import { toCat } from './cats'
 import { compare, parse, recording, type Matcher } from './dopasuj'
-import { alive, canon, comparable, configOf, exOf, mainOf, norm, videoUrl } from './logic'
+import { alive, canon, comparable, configOf, mainOf, norm, videoUrl } from './logic'
 import type { Block, Client, Col, Data, Doc, ExConfig, Exercise, Measure, Range, Session, SessionItem, SetRec, WeightKind } from './types'
 
 export const IMPORT_APP = 'dziennik-trenera-import'
@@ -224,7 +224,7 @@ export function* analyze(data: Data, file: ImportFile): Generator<number, Analys
     if (++i % 10 === 0) yield i / order.length
     // Ta nazwa była już wczytana. Trener mógł ją potem zmienić albo połączyć i to obowiązuje.
     const had = data.exercises[u.id]
-    if (had && !had.deleted) { u.id = exOf(data, u.id)!.id; continue }
+    if (had && !had.deleted) continue
     const q = { name: u.name, measure: u.rec.measure, weight: u.rec.weight, unit: u.rec.weight === 'none' ? undefined : u.rec.unit, perSide: u.rec.perSide }
     const hits = m.find(q, 12), same = hits.filter((h) => h.verdict === 'same' && !h.separate)
     const exact = same.find((h) => keyOf(h.entry.name) === keyOf(u.name)) ?? same[0]
@@ -355,9 +355,9 @@ export function build(data: Data, a: Analysis, c: Choices, now: number): Built {
   put(news.map((u) => { const { base, ...e } = u.doc!; return base && (need.has(base) || (data.exercises[base] && !data.exercises[base]!.deleted)) ? { ...e, base, linkAt: now } : e }))
   // Ćwiczenie trenera dostaje tylko to, co ma puste, i tylko przy pewnym rozpoznaniu.
   for (const u of a.units) {
-    const e = w.exercises[u.id]
-    if (u.doc || u.alias || !e || !need.has(u.id)) continue
-    for (const k of FILL) { const v = u.f[k], x = w.exercises[u.id]!; if (v && !x[k]?.trim()) { put([{ ...x, [k]: v }]); if (!byId.has(u.id)) fills.push([u.id, k, v]) } }
+    const id = canon(w, u.id)
+    if (u.doc || u.alias || !w.exercises[id] || !need.has(u.id)) continue
+    for (const k of FILL) { const v = u.f[k], x = w.exercises[id]!; if (v && !x[k]?.trim()) { put([{ ...x, [k]: v }]); if (!byId.has(id)) fills.push([id, k, v]) } }
   }
   for (const u of news) {
     if (u.into) put(join(w, u.id, u.into, now))
@@ -369,7 +369,8 @@ export function build(data: Data, a: Analysis, c: Choices, now: number): Built {
     const o = x.p.workouts[k]!, id = x.ids[k]!, at = x.at[k]!, blocks: Block<SessionItem>[] = []
     let last = ''
     o.items.forEach((t, q) => {
-      const e = exOf(w, a.of.get(t)!.id)!, g = `${t.section}\n${t.group}`, { sets, said } = setsOf(t)
+      // Id zostaje własne także po połączeniu: „Rozdziel” potrafi wtedy naprawić pomyłkę.
+      const e = w.exercises[a.of.get(t)!.id]!, g = `${t.section}\n${t.group}`, { sets, said } = setsOf(t)
       if (!t.group || g !== last) blocks.push({ section: t.section, sets: t.sets ?? { min: Math.max(1, sets.length), max: Math.max(1, sets.length) }, rest: t.rest, items: [] })
       last = g
       const b = blocks.at(-1)!, tid = `${id}-${q}`, comment = [t.remark, ...said].filter(Boolean).join('; '), goal = t.sets && t.sets.max !== b.sets.max ? t.sets.max : undefined
