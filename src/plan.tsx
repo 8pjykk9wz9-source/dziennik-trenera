@@ -86,7 +86,7 @@ export function PlanView({ id }: { id: string }) {
   const p = plan(id), client = p.clientId ?? '', lt = letters(p), n = p.blocks.length
   const leave = () => ui.go(client ? { v: 'client', id: client } : { v: 'plans' })
   const back = () => { if (!plan(id).blocks.length) ui.store.remove('plans', id); leave() }
-  const openAdd = () => openMany({ onAdd: (list) => change(list.reduce(addToPlan, plan(id)), `Dodano ćwiczenia: ${list.length}`), extra: (e) => fmtSets(lastSets(ui.store.data, client, e.id, e), e) })
+  const openAdd = () => openMany({ onAdd: (list) => change(list.reduce(addToPlan, plan(id)), `Dodano ćwiczenia: ${list.length}`), client })
   const change = (next: Plan, text: string) => {
     const before = plan(id)
     if (JSON.stringify(next.blocks) === JSON.stringify(before.blocks)) return
@@ -243,7 +243,7 @@ function ItemEdit({ id, i, j }: { id: string; i: number; j: number }) {
   const item = (x: Parameters<typeof editItem>[3]) => put(editItem(plan(id), i, j, x)), multi = b.items.length > 1
   const act = (next: Plan, text?: string) => { const before = plan(id); put(next); ui.close(); if (text) ui.say(text, () => put({ ...plan(id), blocks: before.blocks })) }
   const swap = (n: Exercise) => act(editItem(plan(id), i, j, { exId: n.id, load: null, note: '', ...(n.measure !== e.measure && { amount: null, secs: undefined }) }), 'Zamieniono ćwiczenie')
-  const openSwap = () => ui.open(() => <Sheet title="Zamień na"><ExerciseList onPick={swap} onNew={(x) => openForm(x, true, swap)} extra={(x) => fmtSets(lastSets(ui.store.data, client, x.id, x), x)} /></Sheet>)
+  const openSwap = () => ui.open(() => <Sheet title="Zamień na"><ExerciseList onPick={swap} near={e.id} client={client} onNew={(x) => openForm(x, true, swap)} /></Sheet>)
   return (
     <Sheet title={e.name}>
       <label><span class="lab">{client ? 'Uwaga · widzi ją podopieczny, gdy wyślesz trening' : 'Uwaga'}</span><input maxLength={120} placeholder="np. tempo, pauza, guma" value={t.note} onInput={(x) => item({ note: x.currentTarget.value })} /></label>

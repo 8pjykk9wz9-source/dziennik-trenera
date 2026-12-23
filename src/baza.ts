@@ -32,7 +32,7 @@ export function separate(data: Data, id: string, now: number): Exercise[] {
   if (!a?.into) return []
   const at = later(now, a), out: Exercise[] = [{ ...a, into: undefined, took: undefined, linkAt: at }], seen = new Set([a.id])
   let names = a.took?.aliases ?? [], fields = { ...a.took?.fields }
-  for (let t = data.exercises[a.into]; t && !seen.has(t.id); t = t.into ? data.exercises[t.into] : undefined) {
+  for (let t: Exercise | undefined = data.exercises[a.into]; t && !seen.has(t.id); t = t.into ? data.exercises[t.into] : undefined) {
     seen.add(t.id)
     const doc: Exercise = { ...t, aliases: t.aliases.filter((n) => !names.includes(n)) }
     for (const f of FIELDS) if (fields[f] !== undefined && t[f] === fields[f]) doc[f] = undefined
@@ -138,15 +138,17 @@ export function matcher(data: Data): Matcher<Entry> {
   const old = former(data)
   return new Matcher(visible(data).map((e): Entry => ({ id: e.id, e, name: e.name, aliases: [...new Set([...e.aliases, ...(old.get(e.id) ?? []).flatMap((x) => [x.name, ...x.aliases])])], measure: e.measure, weight: e.weight, unit: e.weight === 'none' ? undefined : e.unit, perSide: e.perSide })))
 }
+/** Klucz pary do listy pomijanych. */
+export const pairKey = (p: Pair) => [p.keep.id, p.other.id].sort().join(' ')
 /** keep: propozycja, które zostaje (częściej używane). main: propozycja głównego, gdy to warianty. */
 export interface Pair { keep: Exercise; other: Exercise; main: string; match: Match }
 /** Pary do rozstrzygnięcia: najpierw prawie pewne, potem najczęściej używane. Bez par rozstrzygniętych i bez tej samej rodziny. */
-export function tidy(data: Data, uses: Uses, max = 5): { pairs: Pair[]; total: number } {
+export function tidy(data: Data, uses: Uses, max = 5, skip: ReadonlySet<string> = new Set()): { pairs: Pair[]; total: number } {
   const m = matcher(data), n = (e: Exercise) => useOf(uses, e.id).n, order = { same: 0, likely: 1, variant: 2, different: 3 }, all: Pair[] = []
   const kids = new Set(visible(data).filter((e) => e.base).map((e) => mainOf(data, e.id)))
   for (const x of m.entries.values()) for (const h of m.find(x, 12, 'variant', x.id)) {
     const a = x.e, b = h.entry.e
-    if (a.id > b.id || isDiffer(data, a.id, b.id) || mainOf(data, a.id) === mainOf(data, b.id) || (h.verdict === 'variant' && a.cat !== b.cat)) continue
+    if (a.id > b.id || skip.has(`${a.id} ${b.id}`) || isDiffer(data, a.id, b.id) || mainOf(data, a.id) === mainOf(data, b.id) || (h.verdict === 'variant' && a.cat !== b.cat)) continue
     const [keep, other] = n(b) > n(a) || (n(b) === n(a) && b.name.length < a.name.length) ? [b, a] : [a, b], size = (e: Exercise) => parse(e.name).seq.length
     const main = kids.has(keep.id) !== kids.has(other.id) ? (kids.has(keep.id) ? keep : other) : size(other) < size(keep) ? other : keep
     all.push({ keep, other, main: main.id, match: h })

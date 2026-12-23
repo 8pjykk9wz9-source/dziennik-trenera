@@ -9,6 +9,7 @@ import { alive, fmtGoal, history, letters, painText, sessionText, setCount, uid,
 import { AfterCard, Injuries, useKept } from './injury'
 import { Access } from './dostep'
 import { NewPlanSheet, PlanView, start, Templates, TemplateSheet } from './plan'
+import { TidySheet } from './porzadek'
 import { Store } from './store'
 import type { ProfileField } from './types'
 import { Avatar, Danger, H, isWide, mmss, Name, Sheet, ToastBar, ui, useNow, when } from './ui'
@@ -233,7 +234,7 @@ function SessionView({ id }: { id: string }) {
 function Library() {
   return (
     <>
-      <header><h1>Ćwiczenia</h1></header>
+      <header><h1>Ćwiczenia</h1>{alive(ui.store.data.exercises).length > 1 && <button class="chip" aria-label="Porządek w ćwiczeniach" onClick={() => ui.open(() => <TidySheet />)}>Porządek</button>}</header>
       <main class="lib"><ExerciseList manage onPick={(e) => openForm(e, false, () => ui.close())} onNew={(e) => openForm(e, true, () => ui.close())} /></main>
       <Tabs at="lib" />
     </>

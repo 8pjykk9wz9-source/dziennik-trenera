@@ -257,7 +257,7 @@ function SwapSheet({ id, item }: { id: string; item: string }) {
   }
   return (
     <Sheet title="Zamień na">
-      <ExerciseList onPick={swap} onNew={(e) => openForm(e, true, swap)} extra={(e) => fmtSets(lastSets(ui.store.data, s.clientId, e.id, e), e)} />
+      <ExerciseList onPick={swap} near={locate(s, item)?.t.exId} client={s.clientId} onNew={(e) => openForm(e, true, swap)} />
     </Sheet>
   )
 }
@@ -265,7 +265,7 @@ function openAdd(id: string) {
   let sup = false
   openMany({
     head: () => session(id).cur && <Chips options={[[0, 'Osobno'], [1, 'W superserii z bieżącym']]} value={sup ? 1 : 0} onPick={(v) => { sup = v === 1; ui.notify() }} />,
-    extra: (e) => fmtSets(lastSets(ui.store.data, session(id).clientId, e.id, e), e),
+    client: session(id).clientId,
     onAdd: (list) => save(addExercises(session(id), list, sup)),
   })
 }
