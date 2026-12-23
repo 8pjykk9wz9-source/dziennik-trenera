@@ -96,8 +96,26 @@ export function Sheet({ title, children, foot, hold, onClose = () => ui.close() 
     addEventListener('keydown', esc)
     return () => { removeEventListener('keydown', esc); back?.focus?.() }
   }, [])
+  // Klawiatura iPhone'a zasłania dół strony, a strona o tym nie wie: okno mieści się w tym, co naprawdę widać.
+  const scrim = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const v = window.visualViewport
+    if (!v) return
+    const fit = () => {
+      const el = scrim.current
+      if (!el) return
+      // Wysokość z samego tła: innerHeight na iPhonie maleje, gdy Safari przesunie stronę do pola.
+      const hidden = el.clientHeight - v.height, low = hidden - v.offsetTop, up = v.scale === 1 && hidden > 120
+      el.style.padding = up ? `${Math.max(0, v.offsetTop)}px 0 ${Math.max(0, low)}px` : ''
+      el.classList.toggle('up', up)
+      const f = document.activeElement
+      if (up && f instanceof HTMLElement && f.matches('input,textarea') && el.contains(f)) f.scrollIntoView({ block: 'nearest' })
+    }
+    fit(); v.addEventListener('resize', fit); v.addEventListener('scroll', fit)
+    return () => { v.removeEventListener('resize', fit); v.removeEventListener('scroll', fit) }
+  }, [])
   return (
-    <div class="scrim" onClick={(e) => { if (e.target === e.currentTarget && !hold) onClose() }}>
+    <div class="scrim" ref={scrim} onClick={(e) => { if (e.target === e.currentTarget && !hold) onClose() }}>
       <div class="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={box}>
         <div class="hd"><h2>{title}</h2><button class="ic" onClick={onClose} aria-label="Zamknij">×</button></div>
         <div class="bd">{children}</div>
