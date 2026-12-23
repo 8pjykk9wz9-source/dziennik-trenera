@@ -250,6 +250,26 @@ describe('nazwa dla podopiecznego', () => {
   })
 })
 
+describe('film do ćwiczenia', () => {
+  it('przyjmuje tylko prawdziwe adresy i zapisuje je jako https', async () => {
+    const { videoUrl } = await import('../src/logic')
+    const ok: [string, string][] = [['  https://youtu.be/abc?t=5 ', 'https://youtu.be/abc?t=5'], ['youtube.com/watch?v=a', 'https://youtube.com/watch?v=a'], ['http://www.youtube.com/@trener', 'https://www.youtube.com/@trener'],
+      ['HTTPS://Vimeo.com/1', 'https://vimeo.com/1'], ['żółw.pl/film', 'https://xn--w-uga1v8h.pl/film']]
+    for (const [a, b] of ok) { expect(videoUrl(a)).toBe(b); expect(videoUrl(b)).toBe(b) }
+    for (const x of [undefined, null, '', '  ', 'javascript:alert(1)', 'javascript://youtube.com/%0aalert(1)', 'java\nscript:alert(1)', 'data:text/html,x', 'ftp://a.pl/x', 'mailto:a@b.pl', 'film', 'https://', 'localhost:3000', 'http://127.0.0.1/x',
+      'https://youtube.com@zly.pl/x', 'https://a:b@youtube.com', 'zobacz https://youtu.be/abc', 'https://youtu.be/' + 'a'.repeat(500), 'https://a.pl/' + 'ż'.repeat(200)]) expect(videoUrl(x), String(x)).toBeNull()
+    expect(videoUrl(5 as unknown as string)).toBeNull()
+  })
+  it('trafia do kopii w treningu, a zmiana w bazie nie rusza historii', async () => {
+    const { configOf } = await import('../src/logic'), d = data(), id = d.plans.p!.blocks[0]!.items[0]!.exId, e = d.exercises[id]!
+    expect('video' in configOf(e)).toBe(false); expect('video' in configOf({ ...e, video: 'javascript:alert(1)' })).toBe(false)
+    e.video = 'youtu.be/abc'
+    const s = startSession(d, 'k', d.plans.p!, 0), before = structuredClone(s)
+    expect(items(s)[0]!.ex.video).toBe('https://youtu.be/abc')
+    d.exercises[id] = { ...e, video: undefined, name: 'Inna' }; expect(s).toEqual(before)
+  })
+})
+
 describe('wyniki od podopiecznego', () => {
   it('stają się treningiem w historii z oznaczeniem, tylko po zakończeniu albo 12 godzinach', async () => {
     const { fromClient } = await import('../src/logic')

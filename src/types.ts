@@ -11,6 +11,8 @@ export interface ExConfig {
   timer?: boolean
   /** Nazwa i opis, które widzi podopieczny. Bez nazwy widzi nazwę trenera. */
   shown?: string; how?: string
+  /** Link do filmu, który pokazuje, jak zrobić ćwiczenie. Zawsze po videoUrl. */
+  video?: string
 }
 /** cat: klucz partii startowej albo własna nazwa. wasCats: partie, których nazwę trener zmienił. */
 export interface Exercise extends Doc, ExConfig { aliases: string[]; wasCats?: string[] }

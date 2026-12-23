@@ -7,9 +7,22 @@ export const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀
 export const alive = <T extends Doc>(r: Record<string, T>): T[] => Object.values(r).filter((d) => !d.deleted)
 export const range = (r: Range) => (r.min === r.max ? nf(r.min) : `${nf(r.min)}–${nf(r.max)}`)
 
+/** Link do filmu jako pewny adres https albo null. Używać też przed wstawieniem do href, bo dane mogą być cudze. */
+export function videoUrl(raw: string | undefined | null): string | null {
+  const s = typeof raw === 'string' ? raw.trim() : ''
+  if (!s || s.length > 500 || /\s/.test(s)) return null
+  try {
+    const u = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(s) ? s : `https://${s}`)
+    if (u.protocol === 'http:') u.protocol = 'https:'
+    // Prawdziwa domena z końcówką: bez localhost, adresów IP i loginu w adresie.
+    const ok = u.protocol === 'https:' && !u.username && !u.password && /^([a-z\d_-]+\.)+([a-z]{2,}|xn--[a-z\d-]+)$/.test(u.hostname)
+    return ok && u.href.length <= 500 ? u.href : null
+  } catch { return null }
+}
 export const configOf = (e: ExConfig): ExConfig => ({
   name: e.name, cat: e.cat, measure: e.measure, weight: e.weight, unit: e.unit, step: e.step, perSide: e.perSide, rir: e.rir, timer: e.timer,
   ...(e.shown?.trim() && { shown: e.shown.trim() }), ...(e.how?.trim() && { how: e.how.trim() }),
+  ...(videoUrl(e.video) && { video: videoUrl(e.video)! }),
 })
 /** Nazwa, którą widzi podopieczny. */
 export const shownName = (e: ExConfig) => e.shown?.trim() || e.name

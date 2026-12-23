@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { useState } from 'preact/hooks'
 import { catList, catName, hue, moveCat, toCat } from './cats'
-import { findExercises, hasTimer, norm, uid, unitOf } from './logic'
+import { findExercises, hasTimer, norm, uid, unitOf, videoUrl } from './logic'
 import type { ExConfig, Exercise, Measure, WeightKind } from './types'
 import { Chips, H, Sheet, Switch, ui } from './ui'
 
@@ -31,8 +31,10 @@ export function ExerciseForm({ start, isNew, onSave, onClose }: { start: Exercis
     const twin = Object.values(ui.store.data.exercises).find((x) => !x.deleted && x.id !== e.id && [x.name, ...x.aliases].some((n) => norm(n) === norm(name)))
     if (twin) return setErr(`Takie ćwiczenie już jest: ${twin.name}.`)
     if (newCat !== null && !newCat.trim()) return setErr('Wpisz nazwę partii albo wybierz ją z listy.')
+    const video = videoUrl(e.video)
+    if (e.video?.trim() && !video) return setErr('Ten link do filmu nie zadziała. Skopiuj go jeszcze raz, np. z YouTube, albo wyczyść pole.')
     const shown = e.shown?.trim(), how = e.how?.trim()
-    const doc = { ...e, name, shown: shown || undefined, how: how || undefined, cat: newCat === null ? e.cat : toCat(all(), newCat), aliases: aliases.split(',').map((a) => a.trim()).filter(Boolean) }
+    const doc = { ...e, name, shown: shown || undefined, how: how || undefined, video: video ?? undefined, cat: newCat === null ? e.cat : toCat(all(), newCat), aliases: aliases.split(',').map((a) => a.trim()).filter(Boolean) }
     ui.store.put('exercises', doc); onSave(doc)
   }
   return (
@@ -44,6 +46,8 @@ export function ExerciseForm({ start, isNew, onSave, onClose }: { start: Exercis
         onInput={(x) => up({ shown: x.currentTarget.value })} /></label>
       <label><span class="lab">Opis dla podopiecznego</span><textarea rows={2} value={e.how ?? ''} maxLength={600} placeholder="Nieobowiązkowy, np. Plecy oparte, opuszczaj powoli"
         onInput={(x) => up({ how: x.currentTarget.value })} /></label>
+      <label><span class="lab">Film dla podopiecznego</span><input inputMode="url" autocapitalize="off" autocorrect="off" spellcheck={false} value={e.video ?? ''} placeholder="Link, np. z YouTube"
+        onInput={(x) => { up({ video: x.currentTarget.value }); setErr('') }} /></label>
       {isNew && !more && <div><span class="lab">Typ</span>
         <Chips options={PRESETS.map((p, i) => [i, p[0]])} value={PRESETS.findIndex((p) => p[1] === e.measure && p[2] === e.weight)}
           onPick={(i) => up({ measure: PRESETS[i]![1], weight: PRESETS[i]![2] })} /></div>}
@@ -105,7 +109,7 @@ export function ExerciseList({ onPick, onNew, extra, manage, chosen }: { chosen?
       <div class="stk list">
         {list.map((e) => { const at = chosen?.findIndex((x) => x.id === e.id) ?? -1; return (
           <button class="row sm" key={e.id} aria-pressed={chosen && at >= 0} onClick={() => onPick(e)}>
-            <span class="dot c" style={H(hue(e.cat))} /><span><b>{e.name}</b><small>{catName(e.cat)} · {extra?.(e) || describe(e)}{!extra && e.shown && <> · dla podopiecznego: {e.shown}</>}</small></span>{at >= 0 && <span class="nr num">{at + 1}</span>}
+            <span class="dot c" style={H(hue(e.cat))} /><span><b>{e.name}</b><small>{catName(e.cat)} · {extra?.(e) || describe(e)}{!extra && e.video && ' · film'}{!extra && e.shown && <> · dla podopiecznego: {e.shown}</>}</small></span>{at >= 0 && <span class="nr num">{at + 1}</span>}
           </button>) })}
         {!list.length && <p class="mut">Nie ma takiego ćwiczenia.</p>}
         <button class="btn s" onClick={() => onNew(blank(q.trim(), cat || 'hpush'))}>+ Nowe{q.trim() ? `: ${q.trim()}` : ' ćwiczenie'}</button>

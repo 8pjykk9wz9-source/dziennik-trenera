@@ -47,7 +47,11 @@ try {
   await t.btn('Wróć').click(); await t.btn('Wróć').click(); await t.btn('Ćwiczenia').click()
   await t.page.getByPlaceholder(/Szukaj/).fill(exName); await t.page.locator('.row', { hasText: exName }).first().click()
   await t.page.getByLabel('Nazwa dla podopiecznego').fill('Ćwiczenie po ludzku'); await t.page.getByLabel('Opis dla podopiecznego').fill('Plecy proste, ruch powoli.')
-  await t.btn('Zapisz').click(); await t.btn('Podopieczni').click(); await t.page.getByText('Wszystko zapisane w chmurze').waitFor()
+  // film: zły link daje błąd i zostaje w polu, dobry zapisuje się jako https
+  const film = t.page.getByLabel('Film dla podopiecznego'); await film.fill('javascript:alert(1)'); await t.btn('Zapisz').click()
+  await t.page.getByText(/Ten link do filmu nie zadziała/).waitFor(); assert.equal(await film.inputValue(), 'javascript:alert(1)'); await t.shot('f1-zly-link')
+  await film.fill(' youtu.be/dQw4w9WgXcQ '); assert.equal(await t.page.getByText(/Ten link do filmu nie zadziała/).count(), 0); await t.shot('f2-formularz')
+  await t.btn('Zapisz').click(); await t.page.locator('.row small', { hasText: '· film' }).first().waitFor(); await t.shot('f3-lista'); await t.btn('Podopieczni').click(); await t.page.getByText('Wszystko zapisane w chmurze').waitFor()
   // podopieczny
   const p = await open(link)
   // pierwsze otwarcie: zgoda i PIN, zanim cokolwiek zobaczy
@@ -58,6 +62,12 @@ try {
   await p.page.getByRole('checkbox').check(); await p.shot('p2b-zgoda'); await goBtn.click()
   await p.page.getByText('Cześć, Ania').waitFor(); await p.shot('p3-lista')
   await p.page.locator('.row').first().click(); await p.page.getByText('Ćwiczenie po ludzku').waitFor(); await p.page.getByText('Plecy proste, ruch powoli.').waitFor(); await p.shot('p4-trening')
+  const FILM = 'https://youtu.be/dQw4w9WgXcQ', link2 = p.page.getByRole('link', { name: 'Zobacz film' })
+  const checkFilm = async () => {
+    assert.equal(await link2.count(), 1); assert.equal(await link2.getAttribute('href'), FILM); assert.equal(await link2.getAttribute('target'), '_blank'); assert.equal(await link2.getAttribute('rel'), 'noopener noreferrer')
+    assert.ok((await link2.boundingBox()).height >= 44)
+  }
+  await checkFilm()
   const body = await p.page.locator('body').textContent()
   for (const secret of ['Prawe kolano', '600 111 222', 'ania@example.com', 'Lubi poranne', exName === 'Ćwiczenie po ludzku' ? 'x' : exName]) assert.ok(!body.includes(secret), `podopieczny widzi: ${secret}`)
   // bez internetu: zapisane treningi
@@ -74,6 +84,11 @@ try {
   await p.page.locator('.row').first().click(); await p.btn('Zacznij trening').click()
   const saveSet = () => p.page.getByRole('button', { name: /^Zapisz serię \d+ z \d+$/ }).click()
   await p.page.getByRole('button', { name: 'Powtórzenia: więcej' }).click()
+  // film otwiera się w nowej karcie, a ustawione powtórzenia zostają
+  await checkFilm(); await p.shot('f4-film-w-treningu')
+  const reps = () => p.page.getByLabel('Powtórzenia', { exact: true }).textContent(), was = await reps()
+  await p.ctx.route('https://youtu.be/**', (r) => r.fulfill({ contentType: 'text/html', body: 'film' }))
+  const [tab] = await Promise.all([p.ctx.waitForEvent('page'), link2.click()]); await tab.waitForURL(FILM); await tab.close(); assert.equal(await reps(), was)
   await saveSet(); await p.page.getByText(/^1\. /).waitFor(); await saveSet()
   await p.page.getByText('Zapisane i wysłane trenerowi.').waitFor(); await p.shot('p6-seria')
   c.state.down = true; await saveSet(); await p.page.getByText(/gdy wróci internet/).waitFor()
@@ -128,6 +143,10 @@ try {
   // odebranie dostępu
   await t.btn('Odbierz dostęp').click(); await t.page.getByRole('button', { name: /Na pewno/ }).click(); await t.btn('Daj dostęp przez link').waitFor()
   await p.page.reload(); await p.page.getByText('Ten link już nie działa').waitFor(); await p.shot('p5-odebrany')
+  // trener w trakcie treningu: film w opcjach ćwiczenia
+  await t.btn('Ułóż trening').click(); await t.page.locator('.sheet .row').first().click(); await t.btn('Zacznij trening').click()
+  await t.page.locator('.it .o, .now .t', { hasText: exName }).first().click(); await t.btn('Opcje ćwiczenia').click()
+  assert.equal(await t.page.getByRole('link', { name: 'Film', exact: true }).getAttribute('href'), FILM); await t.page.waitForTimeout(300); await t.shot('f5-trener')
   // zły link
   const q = await open(URL0 + '/p/#zgadywany-klucz-zgadywany-klucz'); await q.page.getByText('Ten link już nie działa').waitFor()
   assert.deepEqual(errors, []); console.log('OK: osobisty link podopiecznego')

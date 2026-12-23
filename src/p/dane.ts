@@ -1,7 +1,7 @@
 // Widok podopiecznego: dane z osobistego linku. Trzymamy ostatnią wersję na telefonie, żeby działało bez internetu.
 import type { Measure, Range, WeightKind } from '../types'
 
-export interface PEx { name: string; how?: string | null; measure: Measure; weight: WeightKind; unit: 'kg' | 'lbs'; perSide: boolean; step?: number }
+export interface PEx { name: string; how?: string | null; video?: string | null; measure: Measure; weight: WeightKind; unit: 'kg' | 'lbs'; perSide: boolean; step?: number }
 export interface PItem { exId: string; amount: Range | null; secs?: number | null; load: Range | null; note?: string | null }
 export interface PBlock { section: string; sets: Range; rest: number; items: PItem[] }
 export interface PPlan { id: string; name: string; title: string; sentAt: number; doneAt: number | null; blocks: PBlock[] }

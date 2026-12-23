@@ -2,7 +2,7 @@ import { render } from 'preact'
 import { useEffect, useReducer, useState } from 'preact/hooks'
 import { registerSW } from 'virtual:pwa-register'
 import { CLOUD } from '../config'
-import { letters, nf, range, side, unitOf } from '../logic'
+import { letters, nf, range, side, unitOf, videoUrl } from '../logic'
 import type { ClientSet, ExConfig, Pain, Range } from '../types'
 import { begin, type Got, key, load, type PEx, type PItem, type PPlan, unlock, withdraw } from './dane'
 import * as W from './wyniki'
@@ -24,6 +24,11 @@ function goal(t: PItem, e: PEx): string {
 const setText = (s: ClientSet, e: PEx) => {
   const a = e.measure === 'repsTime' ? `${nf(s.amount)} × ${nf(s.secs ?? 0)} s` : `${nf(s.amount)} ${unitOf(cfg(e))}`
   return e.weight === 'none' || s.weight === null ? a : `${kg(s.weight, e)} × ${a}`
+}
+/** Film otwiera się obok, więc trening zostaje tak, jak był. Starszy serwer nie zna filmów: wtedy nic nie pokazujemy. */
+function Film({ e }: { e: PEx }) {
+  const url = videoUrl(e.video)
+  return url && <a class="film" href={url} target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M7 4.5v15l12.5-7.5z" /></svg>Zobacz film</a>
 }
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
@@ -150,6 +155,7 @@ function Workout({ m, ex, rany, back }: { m: W.Mine; ex: Record<string, PEx>; ra
                   </div>
                   {open && e.how && <p class="aim">{e.how}</p>}
                   {open && t.note && <p class="aim">Uwaga trenera: {t.note}</p>}
+                  {open && <Film e={e} />}
                   {!!sets.length && <div class="chips w">{sets.map((s, n) => (
                     <button class="chip num" key={n} aria-label={`Seria ${n + 1}: ${setText(s, e)}${sure === `${k}/${n}` ? ', stuknij, żeby usunąć' : ''}`}
                       onClick={() => { if (sure === `${k}/${n}`) { W.dropSet(m.id, k, n); setSure(null); sendSoon() } else setSure(`${k}/${n}`) }}>
@@ -254,6 +260,7 @@ function Preview({ p, ex, back, begin }: { p: PPlan; ex: Record<string, PEx>; ba
                   <small>{[!multi && series(b.sets), g, !multi && b.rest && `przerwa ${b.rest} s`].filter(Boolean).join(' · ')}</small>
                   {e.how && <small class="how">{e.how}</small>}
                   {t.note && <small>Uwaga trenera: {t.note}</small>}
+                  <Film e={e} />
                 </span>
               </div>) })}
           </section>) })}

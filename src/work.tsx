@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks'
 import { hue } from './cats'
 import { ExerciseList, openForm, openMany } from './exercises'
-import { addExercises, alive, closeCheck, editSet, finish, fmtGoal, fmtSets, fmtWeight, goalOf, hasTimer, lastSets, letters, locate, logSet, nf, range, removeSet, setComment, setCount, side, skipRest, suggest, swapExercise, toggleWatch, unitOf, usedWeights, watchMs, whyText, type Draft } from './logic'
+import { addExercises, alive, closeCheck, editSet, finish, fmtGoal, fmtSets, fmtWeight, goalOf, hasTimer, lastSets, letters, locate, logSet, nf, range, removeSet, setComment, setCount, side, skipRest, suggest, swapExercise, toggleWatch, unitOf, usedWeights, videoUrl, watchMs, whyText, type Draft } from './logic'
 import { CheckForm } from './injury'
 import { Pick } from './pick'
 import { beep, keepAwake, unlockSound } from './sound'
@@ -232,13 +232,15 @@ export function SetSheet({ id, item, set, n }: { id: string; item: string; set: 
 function ItemSheet({ id, item }: { id: string; item: string }) {
   const at = locate(session(id), item)
   if (!at) return <Sheet title="Ćwiczenie usunięte">{null}</Sheet>
-  const { t, b } = at
+  // Film dodany do bazy już po rozpoczęciu treningu też się pokaże.
+  const { t, b } = at, film = videoUrl(t.ex.video ?? ui.store.data.exercises[t.exId]?.video)
   const skip = () => { const before = session(id); save(skipRest(before, item)); ui.close(); ui.say(t.sets.length ? 'Zakończono ćwiczenie' : 'Pominięto ćwiczenie', () => { const now = session(id); save({ ...now, blocks: before.blocks, cur: before.cur }) }) }
   return (
     <Sheet title={t.ex.name}>
       <label><span class="lab">Uwaga z dzisiaj</span><textarea rows={2} value={t.comment ?? ''} onInput={(e) => save(setComment(session(id), item, e.currentTarget.value))} /></label>
       <button class="btn" onClick={() => ui.close()}>Gotowe</button>
       <div class="acts">
+        {film && <a class="btn s" href={film} target="_blank" rel="noopener noreferrer">Film</a>}
         <button class="btn s" onClick={() => ui.open(() => <SwapSheet id={id} item={item} />)}>Zamień na inne ćwiczenie</button>
         {t.sets.length < goalOf(b, t) && <button class="btn s" onClick={skip}>{t.sets.length ? 'Nie rób więcej serii' : 'Pomiń ćwiczenie'}</button>}
       </div>

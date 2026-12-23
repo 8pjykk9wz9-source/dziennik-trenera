@@ -24,7 +24,7 @@ const item = (exId: string) => ({ exId, amount: { min: 8, max: 10 }, load: { min
 beforeAll(async () => {
   await put(T, 'clients', { id: 'ania', updatedAt: 1, name: 'Ania Nowak', hue: 0, note: 'kolano boli', phone: '600', injuries: [{ id: 'i', text: 'Bark', status: 'done' }, { id: 'r1', text: 'Lewe kolano', status: 'active', since: 5 }, { id: 'r2', text: 'ACL', status: 'active', gone: true }] })
   await put(T, 'clients', { id: 'bob', updatedAt: 1, name: 'Bob', hue: 0, note: '' })
-  await put(T, 'exercises', { id: 'e1', updatedAt: 1, name: 'Seated DB press', shown: 'Wyciskanie hantli siedząc', how: 'Plecy oparte', aliases: [], cat: 'x', measure: 'reps', weight: 'perHand', unit: 'kg', step: 1, perSide: false, rir: false })
+  await put(T, 'exercises', { id: 'e1', updatedAt: 1, name: 'Seated DB press', shown: 'Wyciskanie hantli siedząc', how: 'Plecy oparte', video: 'https://youtu.be/abc', aliases: [], cat: 'x', measure: 'reps', weight: 'perHand', unit: 'kg', step: 1, perSide: false, rir: false })
   await put(T, 'exercises', { id: 'e2', updatedAt: 1, name: 'Trap bar', aliases: [], cat: 'x', measure: 'reps', weight: 'total', unit: 'kg', step: 5, perSide: false, rir: false })
   await put(T, 'exercises', { id: 'e3', updatedAt: 1, name: 'Nieużywane', aliases: [], cat: 'x', measure: 'reps', weight: 'total', unit: 'kg', step: 5, perSide: false, rir: false })
   const plan = (id: string, clientId: string, extra = {}) => ({ id, updatedAt: 1, clientId, name: 'T1', title: 'Góra', order: 0, blocks: [{ section: 'main', sets: { min: 3, max: 3 }, rest: 90, items: [item('e1'), item('e2')] }], ...extra })
@@ -41,11 +41,20 @@ it('podopieczny widzi tylko wysłane mu treningi i nazwy dla siebie, bez danych 
   expect(r.plans.map((p: any) => p.id)).toEqual(['wyslany'])
   expect(r.plans[0].doneAt).toBe(777)
   expect(r.plans[0].blocks[0].items[0]).toMatchObject({ exId: 'e1', amount: { min: 8, max: 10 }, note: 'powoli' })
-  expect(r.ex.e1).toMatchObject({ name: 'Wyciskanie hantli siedząc', how: 'Plecy oparte', weight: 'perHand' })
+  expect(r.ex.e1).toMatchObject({ name: 'Wyciskanie hantli siedząc', how: 'Plecy oparte', video: 'https://youtu.be/abc', weight: 'perHand' })
+  expect(r.ex.e2.video).toBeNull()
   expect(r.ex.e2.name).toBe('Trap bar')
   expect(Object.keys(r.ex).sort()).toEqual(['e1', 'e2'])
   const text = JSON.stringify(r)
   for (const secret of ['Nowak', 'kolano boli', 'Bark', 'ACL', '600', 'Bob', 'Seated']) expect(text).not.toContain(secret)
+})
+it('migracja z filmem zostawia funkcji podopieczny te same zabezpieczenia', async () => {
+  const f = (await c.db.query(`select p.prosecdef, p.provolatile::text v, p.proconfig, pg_get_function_arguments(p.oid) args,
+    has_function_privilege('anon', p.oid, 'execute') anon, has_function_privilege('authenticated', p.oid, 'execute') auth, coalesce(p.proacl::text, '{=X/}') acl
+    from pg_proc p where p.proname = 'podopieczny'`)).rows
+  expect(f).toHaveLength(1)
+  expect(f[0]).toMatchObject({ prosecdef: true, v: 's', proconfig: ['search_path=""'], args: 'k text, d text DEFAULT NULL::text', anon: true, auth: true })
+  expect(f[0].acl).not.toMatch(/[{,]=X/) // nie dla wszystkich ról
 })
 it('zły, odebrany albo stary link nie działa', async () => {
   await expect(see('zgadywany')).rejects.toThrow(/link nie działa/)
