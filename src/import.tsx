@@ -16,13 +16,13 @@ function takeBack(u: Undo): string {
   const { docs, kept } = revert(ui.store.data, u, Date.now())
   ui.store.saveAll(docs); remember(past().filter((x) => x.at !== u.at))
   const left = [kept.clients && `osoby: ${kept.clients}`, kept.sessions && `treningi: ${kept.sessions}`, kept.exercises && `ćwiczenia: ${kept.exercises}`].filter(Boolean).join(', ')
-  return left ? `Import cofnięty. Zostało to, co było potem zmienione albo użyte: ${left}.` : 'Import cofnięty.'
+  return left ? `Zostało to, co było potem zmienione albo użyte: ${left}.` : 'Zniknęło tylko to, co dodał ten plik.'
 }
 const stillHere = (u: Undo) => { const d = ui.store.data; return ([['clients', u.clients], ['sessions', u.sessions], ['exercises', u.exercises]] as const).some(([c, l]) => l.some(([id]) => d[c][id] && !d[c][id]!.deleted)) || !!u.fills.length }
 /** Wiersz w „Dane i konto”: ostatni import, który da się jeszcze cofnąć. */
 export function LastImport() {
   const [msg, set] = useState(''), u = past().findLast(stillHere)
-  return <>{u && <div class="stk"><p class="mut">Ostatni import: {when(u.at)}, {u.text}.</p><Danger key={u.at} label="Cofnij import" onConfirm={() => set(takeBack(u))} /></div>}{msg && <p role="status"><b>{msg}</b></p>}</>
+  return <>{u && <div class="stk"><p class="mut">Ostatni import: {when(u.at)}, {u.text}.</p><Danger key={u.at} label="Cofnij import" onConfirm={() => set(`Import cofnięty. ${takeBack(u)}`)} /></div>}{msg && <p role="status"><b>{msg}</b></p>}</>
 }
 
 /** Tekst z pliku. Null: to nie JSON. Plik z odpowiedzi AI bywa w ramce ``` albo ucięty. */
@@ -122,13 +122,13 @@ function Ready({ file, warns }: { file: ImportFile; warns: Problem[] }) {
         <Some list={calm} what="Pokaż dalsze" row={(r) => <div class="after" key={r.i}><Avatar name={r.p.name} h={(18 + r.i * 67) % 360} /><div><b>{r.p.name}</b><small>{times(r.p.workouts.length)}</small></div></div>} /></section>}
 
       {!!a.asks.length && <section class="stk"><h3>Czy to to samo ćwiczenie?</h3>
-        <p class="mut">Możesz pominąć. Wtedy zostaną osobno, a do pytania wrócisz w „Porządku”.{left < a.asks.length ? ` Zostało: ${left}.` : ''}</p>
+        <p class="mut">Możesz pominąć. Wtedy zostaną osobno, a do pytania wrócisz w „Porządku”.{left && left < a.asks.length ? ` Zostało: ${left}.` : ''}</p>
         <Some list={a.asks} first={5} what="Pokaż dalsze" row={(u) => <Ask key={u.key} u={u} v={answers[u.key]} set={(v) => setAnswers(({ [u.key]: _, ...rest }) => (v ? { ...rest, [u.key]: v } : rest))} />} /></section>}
 
       <section class="stk"><h3>Ćwiczenia</h3>
         {!!known.length && <Fold title={`Rozpoznane: ${known.length}`}>{() => <Some list={known} first={30} what="Pokaż dalsze" row={(u) => <Ex key={u.key} u={u} sub={named(u)} />} />}</Fold>}
         {!!fresh.length && <Fold title={`Nowe: ${fresh.length}`}>{() => <Some list={fresh} first={30} what="Pokaż dalsze" row={(u) => <Ex key={u.key} u={u} sub={`${describe(u.doc!)}${u.doc!.base ? ` · wariant: ${nameOf(a, u.doc!.base)}` : ''}`} />} />}</Fold>}
-        {!!odd.length && <Fold title={`Znane, ale inaczej zapisane: ${odd.length}`}>{() => <><p class="mut">Na liście będzie jedno ćwiczenie, a te wyniki zostaną osobno.</p><Some list={odd} first={30} what="Pokaż dalsze" row={(u) => <Ex key={u.key} u={u} sub={`W pliku: ${describe(u.doc!)}. W aplikacji „${nameOf(a, u.into!)}”.`} />} /></>}</Fold>}
+        {!!odd.length && <Fold title={`Znane, ale inaczej zapisane: ${odd.length}`}>{() => <><p class="mut">Na liście będzie jedno ćwiczenie, a te wyniki zostaną osobno.</p><Some list={odd} first={30} what="Pokaż dalsze" row={(u) => <Ex key={u.key} u={u} sub={`W pliku: ${describe(u.doc!)} · na liście: ${nameOf(a, u.into!)}`} />} /></>}</Fold>}
       </section>
       {!!warns.length && <section class="stk"><h3>Zwróć uwagę: {warns.length}</h3><Issues list={warns} /></section>}
     </Sheet>
@@ -162,7 +162,7 @@ function Ask({ u, v, set }: { u: Unit; v?: 'same' | 'diff'; set: (v?: 'same' | '
 function Finished({ b, asks }: { b: Built; asks: number }) {
   const [msg, set] = useState(''), skip = b.skipped.present + b.skipped.changed + b.skipped.twin
   return (
-    <Sheet title={msg ? 'Import cofnięty' : b.docs.length ? 'Gotowe' : 'Nic nowego'} foot={<button class="btn" onClick={() => ui.close()}>Zamknij podsumowanie</button>}>
+    <Sheet title={msg ? 'Import cofnięty' : b.docs.length ? 'Wczytano' : 'Nic nowego'} foot={<button class="btn" onClick={() => ui.close()}>Gotowe</button>}>
       {msg ? <p role="status">{msg}</p> : <>
         {b.docs.length ? <><dl class="sum"><div><dt>Dodane treningi</dt><dd>{b.sessions}</dd></div><div><dt>Zapisane serie</dt><dd>{b.sets}</dd></div><div><dt>Nowe ćwiczenia</dt><dd>{b.exercises}</dd></div></dl>
           <p>Otwórz kilka treningów i porównaj je z notatkami.</p></> : <p role="status">Wszystko z tego pliku już tu jest.</p>}

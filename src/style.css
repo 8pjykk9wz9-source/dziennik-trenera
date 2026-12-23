@@ -126,7 +126,7 @@ select{width:100%;min-height:48px;border:0;border-radius:14px;background:var(--p
 .iss{list-style:none;margin:0;padding:4px 16px;background:var(--pl);border-radius:18px}.iss li{padding:10px 0;overflow-wrap:anywhere}.iss li+li{border-top:1px solid var(--pl2)}.iss b{display:block;font-weight:620;font-size:15px}.iss .btn{width:100%;margin-bottom:10px;background:var(--pl2)}
 .fold{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--pl);border-radius:14px;padding:0 16px;min-height:48px;font-weight:600}
 .prog{height:8px;border-radius:8px;background:var(--pl2);overflow:hidden}.prog i{display:block;height:100%;background:var(--ink)}
-.ask small{display:block}.ask .two>.chip{padding:0 8px}.plus{background:var(--bg)}
+.ask small{display:block}.ask .two>.chip{flex:1;padding:0 8px}.plus{background:var(--bg)}
 /* Komputer */
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media (hover:hover){.row:is(button):not(.c):hover,.chip[aria-pressed=false]:hover{background:var(--pl2)}tbody tr:hover{background:var(--pl)}}
