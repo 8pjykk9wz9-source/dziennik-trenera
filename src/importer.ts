@@ -240,11 +240,13 @@ export function* analyze(data: Data, file: ImportFile): Generator<number, Analys
     else if (main) { const to = top(main.id), odd = recording(u.rec, main.rec); u.ask = { to, name: nameOf(to), reason: `W pliku podane jako inna nazwa${odd.length ? `, ale inny zapis wyniku: ${odd.join(', ')}` : ''}` } }
     else if (likely) { const to = top(likely.entry.id); u.ask = { to, name: nameOf(to), reason: likely.reason } }
     else {
-      // Wariant tylko przy tej samej partii i gdy pasuje też do ćwiczenia głównego. To samo ustawienie co w „Zrób wariant”, więc da się je odłączyć.
+      // Wariant sam tylko w oczywistym przypadku: ta sama partia, a nazwa to cała nazwa głównego i coś jeszcze („Incline DB bench press” pod „DB bench press”).
+      // „DB bench press” pod „BB bench press” to już wybór trenera: zaproponuje go Porządek.
+      const own = parse(u.name).seq
       for (const h of hits) {
-        if (h.verdict !== 'variant' || h.entry.e.cat !== doc.cat) continue
+        if (h.verdict !== 'variant') continue
         const id = top(h.entry.id), b = fresh.get(id) ? fresh.get(id)!.base ?? id : mainOf(data, id), e = fresh.get(b) ?? data.exercises[b]
-        if (e && e.cat === doc.cat && (b === h.entry.id || ['variant', 'likely', 'same'].includes(compare({ name: u.name }, { name: e.name, aliases: e.aliases }).verdict))) { doc.base = b; break }
+        if (e && e.cat === doc.cat && parse(e.name).seq.every((x) => own.includes(x))) { doc.base = b; break }
       }
     }
     m.add(entryOf(doc))
@@ -271,13 +273,14 @@ const results = (sets: { amount: number | null; weight: number | null; secs?: nu
 export type Fate = 'new' | 'present' | 'changed' | 'twin'
 export function fates(data: Data, a: Analysis, p: FilePerson, cid: string | null): { ids: string[]; fate: Fate[] } {
   const id = cid ?? newClientId(data, p), ids = sessionIds(id, p.workouts), own = new Set(ids)
+  const like = (u: Unit) => [u.id, u.into, u.ask?.to].flatMap((q) => (q ? [canon(data, q)] : []))
   const old = cid ? alive(data.sessions).filter((s) => s.clientId === cid && !own.has(s.id)) : [], byName = new Map<string, { ids: Set<string>; names: Set<string>; n: number }[]>()
   for (const s of old) { const t = s.blocks.flatMap((b) => b.items), k = keyOf(s.name); byName.set(k, [...(byName.get(k) ?? []), { ids: new Set(t.map((x) => canon(data, x.exId))), names: new Set(t.map((x) => keyOf(x.ex.name))), n: t.length }]) }
   return { ids, fate: p.workouts.map((w, i): Fate => {
     const s = data.sessions[ids[i]!]
     if (s && !s.deleted) return results(s.blocks.flatMap((b) => b.items).flatMap((t) => t.sets)) === results(w.items.flatMap((t) => setsOf(t).sets)) ? 'present' : 'changed'
     // Ten sam numer i w większości te same ćwiczenia: ten trening mógł już zostać wpisany ręcznie albo z innego pliku.
-    const alike = (byName.get(keyOf(w.name)) ?? []).some((x) => { const hit = w.items.filter((t) => x.ids.has(canon(data, a.of.get(t)!.id)) || x.names.has(keyOf(t.name)) || x.names.has(keyOf(t.ex.name))).length; return hit / Math.max(1, Math.min(x.n, w.items.length)) >= 0.6 })
+    const alike = (byName.get(keyOf(w.name)) ?? []).some((x) => { const hit = w.items.filter((t) => like(a.of.get(t)!).some((id) => x.ids.has(id)) || x.names.has(keyOf(t.name)) || x.names.has(keyOf(t.ex.name))).length; return hit / Math.max(1, Math.min(x.n, w.items.length)) >= 0.6 })
     return alike ? 'twin' : 'new'
   }) }
 }
@@ -383,9 +386,10 @@ export function build(data: Data, a: Analysis, c: Choices, now: number): Built {
     })
     return { id, updatedAt: 0, clientId: x.cid, planId: '', name: o.name, title: o.title, startedAt: at, endedAt: at + 1, ...((o.approx || !dateSpan(o.date)?.day) && { approx: true }), blocks, cur: null, rest: null, watch: null }
   }))
+  const added = news.filter((u) => !w.exercises[u.id]!.into).length // połączone od razu nie są nowe na liście
   const exercises = Object.values(w.exercises).filter((e) => e !== data.exercises[e.id]), isNew = new Set(news.map((u) => u.id)), mark = (d: Doc): [string, string] => [d.id, print(d)]
-  const undo: Undo = { at: now, text: [`osoby: ${picked.filter((x) => x.add.length).length}`, `treningi: ${sessions.length}`, `nowe ćwiczenia: ${news.length}`].join(', '), clients: clients.map(mark), sessions: sessions.map(mark), exercises: exercises.filter((e) => isNew.has(e.id)).map(mark), fills, diffs }
-  return { docs: [...clients.map((d): [Col, Doc] => ['clients', d]), ...exercises.map((d): [Col, Doc] => ['exercises', d]), ...sessions.map((d): [Col, Doc] => ['sessions', d])], undo, people: picked.filter((x) => x.add.length).length, sessions: sessions.length, exercises: news.length, sets: count, skipped }
+  const undo: Undo = { at: now, text: [`osoby: ${picked.filter((x) => x.add.length).length}`, `treningi: ${sessions.length}`, `nowe ćwiczenia: ${added}`].join(', '), clients: clients.map(mark), sessions: sessions.map(mark), exercises: exercises.filter((e) => isNew.has(e.id)).map(mark), fills, diffs }
+  return { docs: [...clients.map((d): [Col, Doc] => ['clients', d]), ...exercises.map((d): [Col, Doc] => ['exercises', d]), ...sessions.map((d): [Col, Doc] => ['sessions', d])], undo, people: picked.filter((x) => x.add.length).length, sessions: sessions.length, exercises: added, sets: count, skipped }
 }
 
 /* ---- cofnięcie ---- */

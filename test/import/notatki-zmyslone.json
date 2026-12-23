@@ -1,0 +1,36 @@
+{
+  "app": "dziennik-trenera-import", "version": 1,
+  "exercises": [
+    { "name": "kneeling hip cars", "category": "Rozgrzewka", "measure": "reps", "weight": "none", "perSide": true },
+    { "name": "hollow body", "category": "Core", "measure": "time", "weight": "none" },
+    { "name": "db bench press", "aliases": ["dumbell bench press"], "category": "Hor push", "measure": "reps", "weight": "perHand" },
+    { "name": "sl rdl", "aliases": ["single leg rdl"], "category": "Hamstringi", "measure": "reps", "weight": "total", "perSide": true },
+    { "name": "narow grip pulldowns", "category": "Ver pull", "measure": "reps", "weight": "total" },
+    { "name": "mb adductor squeeze", "category": "Przywodziciel", "measure": "repsTime", "weight": "none" },
+    { "name": "leaps in place 3 low 1 medium", "category": "Plyo", "measure": "time", "weight": "none" },
+    { "name": "pull ups ecc", "category": "Ver pull", "measure": "reps", "weight": "added" },
+    { "name": "pull ups iso hold", "category": "Ver pull", "measure": "time", "weight": "none" },
+    { "name": "cable row", "category": "Hor pull", "measure": "reps", "weight": "total", "unit": "lbs" }
+  ],
+  "clients": [{ "name": "Kasia", "workouts": [
+    { "name": "#1", "title": "FBW", "date": "2026-02", "exercises": [
+      { "name": "kneeling hip cars", "section": "pre", "group": "A", "planned": { "sets": 2, "amount": 6, "rest": 60 } },
+      { "name": "hollow body", "section": "pre", "group": "A", "planned": { "sets": 2, "amount": 30, "rest": 60, "note": "2 wersja" } },
+      { "name": "db bench press", "section": "main", "group": "A", "planned": { "sets": "2-3", "amount": "8-12", "weight": 12, "rest": 120, "note": "RIR 1" }, "sets": [{ "amount": 12, "weight": 12 }, { "amount": 9, "weight": 14 }] },
+      { "name": "sl rdl", "section": "main", "group": "A", "planned": { "sets": "2-3", "amount": 6, "weight": 16, "rest": 120 } },
+      { "name": "narow grip pulldowns", "section": "main", "group": "B", "planned": { "sets": 2, "amount": 12, "rest": 90 }, "sets": [{ "weight": 22.7 }] },
+      { "name": "mb adductor squeeze", "section": "main", "group": "B", "planned": { "sets": 2, "amount": 4, "seconds": 3, "rest": 90 } }
+    ] },
+    { "name": "#2", "title": "góra + plyo", "date": "2026-02-19", "exercises": [
+      { "name": "leaps in place 3 low 1 medium", "section": "pre", "group": "A", "planned": { "sets": 2, "amount": 20, "rest": 60 } },
+      { "name": "dumbell bench press", "section": "main", "group": "A", "planned": { "sets": 3, "amount": 10, "weight": 14, "rest": 120 }, "sets": [{ "amount": 10, "weight": 14 }, { "amount": 8, "weight": 14 }] },
+      { "name": "pull ups ecc", "section": "main", "group": "B", "planned": { "sets": 2, "amount": 5, "weight": 5, "rest": 90, "note": "na pasie" }, "sets": [{ "amount": 5 }] },
+      { "name": "pull ups iso hold", "section": "main", "group": "B", "planned": { "sets": 2, "amount": 20, "rest": 90 } },
+      { "name": "cable row", "section": "main", "group": "C", "planned": { "sets": 2, "amount": 10, "weight": 50, "rest": 90 }, "sets": [{ "weight": 50 }], "remark": "w notatkach: 50 lbs, chyba 9 albo 10" }
+    ] },
+    { "name": "#3", "title": "dół", "exercises": [
+      { "name": "single leg rdl", "section": "main", "group": "A", "planned": { "amount": 6, "weight": 18 }, "sets": [{ "amount": 6, "weight": 18 }, { "amount": 6, "weight": 18 }] },
+      { "name": "hollow body", "section": "main", "group": "B", "measure": "reps", "planned": { "sets": 2, "amount": 10, "rest": 60 }, "sets": [{ "amount": 10 }] }
+    ] }
+  ] }]
+}

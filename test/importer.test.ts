@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { describe, expect, it, vi } from 'vitest'
 import sample from '../docs/import/przyklad.json'
 import prompt from '../docs/import/POLECENIE-DLA-CLAUDE.md?raw'
+import notes from './import/notatki-zmyslone.json'
 import { join, separate, tidy, usage, visible } from '../src/baza'
 import { analyzeNow, build, fates, isImport, namesakes, readImport, revert, times, type Built, type Choices, type FileWorkout, type ImportFile } from '../src/importer'
 import { canon, fmtSets, lastSets, mainOf, progress, sessionText } from '../src/logic'
@@ -112,7 +113,8 @@ describe('rozpoznawanie', () => {
   })
   it('zapis wyniku zmieniony tylko w jednym treningu', () => { const d = base(); load(d, F([E('Hollow body', { weight: 'none' })], [{ name: 'Ada', workouts: [W('#1', [T('Hollow body', { sets: [{ amount: 8 }] }), T('Hollow body', { measure: 'time', sets: [{ amount: 30 }] })])] }])); expect(items(d).map((t) => fmtSets(t.sets, t.ex))).toEqual(['8 pow.', '30 s']); expect(visible(d)).toHaveLength(1) })
   it('bez ciężaru jednostka nie ma znaczenia', () => { const d = base(ex('m', { name: 'Push up', weight: 'none', unit: 'lbs' })); load(d, one('push ups', { weight: 'none' })); expect(items(d)[0]).toMatchObject({ exId: 'm', ex: { unit: 'lbs' } }); expect(live(d).exercises).toBe(1) })
-  it('wariant staje pod głównym, ale wyniki ma osobne', () => { const d = base(ex('m', { name: 'DB bench press' })); load(d, one('Incline DB bench press', {})); const id = items(d)[0]!.exId; expect(mainOf(d, id)).toBe('m'); expect(canon(d, id)).toBe(id); expect(d.exercises.m).toEqual(ex('m', { name: 'DB bench press' })) })
+  it('wariant staje pod głównym, ale wyniki ma osobne', () => { const d = base(ex('m', { name: 'DB bench press' })); load(d, one('Incline DB bench press', {})); const id = items(d)[0]!.exId; expect(mainOf(d, id)).toBe('m'); expect(canon(d, id)).toBe(id); expect(d.exercises.m).toEqual(ex('m', { name: 'DB bench press' }))
+    for (const [n, p] of [['BB bench press', {}], ['Incline DB bench press', { category: 'Core' }]] as const) { const e = base(ex('m', { name: 'DB bench press' })); load(e, one(n, p)); expect(mainOf(e, items(e)[0]!.exId), n).not.toBe('m') } })
   it('idzie za połączeniem zrobionym w Porządku', () => { const d = base(ex('a', { name: 'Trap bar deadlift', aliases: [] }), ex('b', { name: 'Ciąg na sześciokącie' })); for (const e of join(d, 'a', 'b', 1)) d.exercises[e.id] = e; load(d, one('trapbar deadlift', {})); expect(items(d)[0]!.exId).toBe('b') })
 })
 
@@ -158,4 +160,60 @@ it('duży plik: 40 osób, 3200 wpisów, 600 nazw', () => {
   const j = F(names.map((n) => E(n)), Array.from({ length: 40 }, (_, i) => ({ name: `Osoba ${i}`, workouts: Array.from({ length: 10 }, (_, k) => W(`#${k + 1}`, Array.from({ length: 8 }, (_, q) => T(names[(i * 80 + k * 8 + q) % names.length]!, { sets: [{ amount: 8, weight: 20 }] })))) })))
   const d = base(...names.slice(0, 200).map((n, i) => ex(`m${i}`, { name: n.toUpperCase() }))), t = performance.now(), b = load(d, j), ms = performance.now() - t
   console.log(`duży plik: ${Math.round(ms)} ms, nowe ćwiczenia: ${b.exercises}`); expect(b.sessions).toBe(400); expect(items(d)).toHaveLength(3200); expect(b.exercises).toBe(400); expect(ms).toBeLessThan(6000); expect(load(d, j).docs).toEqual([]); undo(d, b); expect(live(d)).toEqual({ clients: 0, exercises: 200, sessions: 0 })
+})
+
+it('zmyślone notatki przerobione według polecenia: w historii jest dokładnie to, co w notatkach', () => {
+  // Notatki są w test/import/notatki-zmyslone.txt. Baza jest taka, jak u trenera: część ćwiczeń już ma.
+  const d = base(ex('hb', { name: 'Hollow body', cat: 'core', measure: 'time', weight: 'none' }), ex('db', { name: 'DB bench press', weight: 'perHand' }), ex('ng', { name: 'Narrow grip pulldowns', cat: 'vpull' }), ex('iso', { name: 'Pull up iso hold', cat: 'vpull', measure: 'time', weight: 'none' }))
+  const a = analyzeNow(d, read(notes)); expect(a.asks.map((u) => [u.name, u.ask!.name])).toEqual([['narow grip pulldowns', 'Narrow grip pulldowns']])
+  load(d, notes, { answers: Object.fromEntries(a.asks.map((u) => [u.key, 'same' as const])) })
+  const text = Object.values(d.sessions).sort((x, y) => x.startedAt - y.startedAt).map((s) => sessionText(s, true).replace(/^ok\. .*$/m, 'ok.')).join('\n---\n')
+  expect(text).toMatchInlineSnapshot(`
+    "#1 FBW
+    ok.
+
+    pre
+
+    A1 kneeling hip cars: bez wyniku, cel 6 pow. / str.
+    A2 Hollow body: bez wyniku, cel 30 s
+       z planu: 2 wersja
+
+    main
+
+    A1 DB bench press: 12 kg na rękę × 12 pow. · 14 kg na rękę × 9 pow.
+       z planu: RIR 1
+    A2 sl rdl: bez wyniku, cel 6 pow. / str. · 16 kg
+
+    B1 narow grip pulldowns: 22,7 kg × 12 pow.
+       powtórzenia z planu
+    B2 mb adductor squeeze: bez wyniku, cel 4 × 3 s
+    ---
+    #2 góra + plyo
+    19.02.2026, z notatek
+
+    pre
+
+    A1 leaps in place 3 low 1 medium: bez wyniku, cel 20 s
+
+    main
+
+    A1 DB bench press: 14 kg na rękę × 10, 8 pow.
+
+    B1 pull ups ecc: 5 pow.
+       z planu: na pasie
+    B2 Pull up iso hold: bez wyniku, cel 20 s
+
+    C1 cable row: 50 lbs × 10 pow.
+       w notatkach: 50 lbs, chyba 9 albo 10; powtórzenia z planu
+    ---
+    #3 dół
+    ok.
+
+    main
+
+    A1 sl rdl: 18 kg × 6, 6 pow. na stronę
+
+    B1 hollow body: 10 pow."
+  `)
+  expect(visible(d).filter((e) => /bench|hollow|pulldown|iso/i.test(e.name)).map((e) => e.id).sort()).toEqual(['db', 'hb', 'iso', 'ng'])
 })

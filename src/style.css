@@ -120,6 +120,13 @@ select{width:100%;min-height:48px;border:0;border-radius:14px;background:var(--p
 .sim{display:grid;grid-template-columns:14px minmax(0,1fr);gap:8px 12px;align-items:center;background:var(--pl);border-radius:18px;padding:10px 14px 12px}.sim b,.duo b{display:block;font-weight:620;overflow-wrap:anywhere}.sim small,.duo small{display:block}.sim .two{grid-column:1/-1}.sim .chip,.ask .duo{background:var(--pl2)}
 .duo{display:flex;align-items:center;gap:12px;width:100%;padding:8px 12px;border-radius:14px}div.duo{padding:2px 0}.ask div.duo{background:none}.ask .duo[aria-pressed=true]{box-shadow:inset 0 0 0 2px currentColor}
 .trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.trio .chip{padding:0 6px}.after .chip{flex:none}
+/* Import notatek */
+.sheet h3{margin:6px 0 0;font-size:17px;letter-spacing:-.01em}
+.sum{margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.sum>div{display:flex;flex-direction:column-reverse;justify-content:flex-end;background:var(--pl);border-radius:18px;padding:10px 12px}.sum dt{font-size:13px;color:var(--mut);line-height:1.2}.sum dd{margin:0;font-size:26px;font-weight:720;letter-spacing:-.02em;line-height:1.2;font-variant-numeric:tabular-nums}
+.iss{list-style:none;margin:0;padding:4px 16px;background:var(--pl);border-radius:18px}.iss li{padding:10px 0;overflow-wrap:anywhere}.iss li+li{border-top:1px solid var(--pl2)}.iss b{display:block;font-weight:620;font-size:15px}.iss .btn{width:100%;margin-bottom:10px;background:var(--pl2)}
+.fold{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--pl);border-radius:14px;padding:0 16px;min-height:48px;font-weight:600}
+.prog{height:8px;border-radius:8px;background:var(--pl2);overflow:hidden}.prog i{display:block;height:100%;background:var(--ink)}
+.ask small{display:block}.ask .two>.chip{padding:0 8px}.plus{background:var(--bg)}
 /* Komputer */
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media (hover:hover){.row:is(button):not(.c):hover,.chip[aria-pressed=false]:hover{background:var(--pl2)}tbody tr:hover{background:var(--pl)}}

@@ -8,6 +8,8 @@ import { ClientProgress, Overview, Side, Summary } from './desk'
 import { alive, fmtGoal, history, letters, painText, sessionText, setCount, uid, unseen, whyText } from './logic'
 import { AfterCard, Injuries, useKept } from './injury'
 import { Access } from './dostep'
+import { LastImport, openImport, parseFile } from './import'
+import { isImport } from './importer'
 import { NewPlanSheet, PlanView, start, Templates, TemplateSheet } from './plan'
 import { TidySheet } from './porzadek'
 import { Store } from './store'
@@ -145,8 +147,10 @@ function BackupSheet() {
   }
   const load = async (f?: File) => {
     if (!f) return
-    let json: unknown
-    try { json = JSON.parse(await f.text()) } catch { return set('To nie jest plik z tej aplikacji.') }
+    const x = parseFile(await f.text())
+    if ('error' in x) return set(x.error)
+    const { json } = x
+    if (isImport(json)) return openImport(json)
     try { const n = ui.store.restore(json); set(n ? `Wczytano pozycje: ${n}.` : 'Wszystko z tego pliku już tu jest.') } catch (e) { set((e as Error).message) }
   }
   return (
@@ -157,6 +161,7 @@ function BackupSheet() {
       <button class="btn s" onClick={() => input.current?.click()}>Wczytaj z pliku</button>
       <input ref={input} type="file" accept=".json,application/json" hidden onChange={(e) => { void load(e.currentTarget.files?.[0]); e.currentTarget.value = '' }} />
       {msg && <p role="status"><b>{msg}</b></p>}
+      <LastImport />
       <Account />
     </Sheet>
   )
