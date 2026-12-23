@@ -9,7 +9,7 @@ button:disabled{opacity:.4}
 button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #0a84ff;outline-offset:2px}
 input{width:100%;min-height:48px;border:0;border-radius:14px;background:var(--pl);padding:0 16px;font-size:17px}
 textarea{width:100%;display:block;border:0;border-radius:14px;background:var(--pl);padding:12px 16px;font-size:17px;resize:none}
-small,.mut,.status{color:var(--mut);font-size:14px}.num{font-variant-numeric:tabular-nums}[hidden]{display:none!important}
+small,.mut,.status{color:var(--mut);font-size:14px}.num{font-variant-numeric:tabular-nums}[hidden]{display:none!important}.vh{position:absolute;width:1px;height:1px;min-height:0;padding:0;opacity:0;pointer-events:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 #app{height:100%;max-width:600px;margin:auto;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + var(--top,0px)) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
 /* iOS rozmywa pas tuż pod paskiem stanu, dlatego w aplikacji z ikony wszystko zaczyna się niżej. */
@@ -34,7 +34,7 @@ nav button{flex:1;border-radius:11px;font-weight:600;font-size:15px;text-align:c
 .chips{display:flex;gap:8px;overflow-x:auto;margin:0 -16px;padding:4px 16px;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}.chips.w{flex-wrap:wrap;margin:0;padding:0}
 .chip{flex:none;min-width:44px;justify-content:center;border-radius:99px;background:var(--pl);padding:0 16px;font-weight:560;font-size:15px;white-space:nowrap;display:inline-flex;align-items:center;gap:8px}.chip[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .empty{background:var(--pl);border-radius:18px;padding:20px;display:grid;gap:8px}.empty p{color:var(--mut)}.empty .btn.s{background:var(--pl2)}
-.status{text-align:center;margin-top:auto;padding-top:12px}.btn+.status{margin-top:0}.err{color:var(--red);font-weight:600}
+.status{text-align:center;margin-top:auto;padding-top:12px}.btn+.status{margin-top:0}.err{color:var(--red);font-weight:600}label+.err{margin-top:8px}
 .alarm{flex:none;background:#c4182b;color:#fff;padding:12px 16px;font-weight:650}
 .blk{display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}.bh{display:flex;justify-content:space-between;font-size:14px;color:var(--mut);padding:0 4px}.bh b{color:var(--ink)}
 .it{display:flex;align-items:center;background:var(--pl);border-radius:18px}.it .o{flex:1;display:flex;gap:12px;align-items:center;padding:10px 4px 10px 12px;min-height:64px}.it b{font-weight:620;display:block;line-height:1.25;overflow-wrap:anywhere}

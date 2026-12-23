@@ -1,5 +1,5 @@
-import { useRef, useState } from 'preact/hooks'
-import { Cloud, CloudError } from './cloud'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { Cloud, CloudError, MIN_PASS, passwordProblem } from './cloud'
 import { CLOUD } from './config'
 import { cleanResult, fromClient, missingExercises, strayPlan } from './logic'
 import { Sync } from './sync'
@@ -58,6 +58,7 @@ export function Account() {
   return (
     <>
       <p class="mut">Konto: {cloud.session?.email}</p>
+      <button class="btn s" onClick={() => ui.open(() => <PasswordSheet />)}>Zmień hasło</button>
       <button class="btn d" onClick={out}>{sure ? `Na pewno? Dane znikną z tego ${isWide() ? 'komputera' : 'telefonu'}, zostaną w chmurze` : 'Wyloguj'}</button>
       {msg && <p class="err" role="alert">{msg}</p>}
     </>
@@ -91,6 +92,59 @@ function LoginSheet() {
         <div><button type="button" class="chip" aria-pressed={show} onClick={() => setShow(!show)}>Pokaż hasło</button></div>
         {err && <p class="err" role="alert">{err}</p>}
         <button class="btn" disabled={busy}>{busy ? 'Chwila…' : 'Zaloguj'}</button>
+      </form>
+    </Sheet>
+  )
+}
+
+/** Zmiana hasła. Hasła są tylko w polach formularza, które znikają razem z arkuszem albo po zmianie. */
+function PasswordSheet() {
+  const [busy, setBusy] = useState(false), [show, setShow] = useState(false), [done, setDone] = useState('')
+  const [err, setErr] = useState<{ at: number; text: string } | null>(null) // at: numer pola, 3 = cały formularz
+  const form = useRef<HTMLFormElement>(null), old = useRef<HTMLInputElement>(null), neu = useRef<HTMLInputElement>(null), again = useRef<HTMLInputElement>(null), open = useRef(true)
+  const email = cloud!.session?.email ?? ''
+  useEffect(() => () => { open.current = false }, [])
+  // Komunikat przy polu, którego dotyczy: klawiatura iPhone'a zasłania dół arkusza.
+  useEffect(() => { if (!err) return; [old, neu, again][err.at]?.current?.focus(); form.current?.querySelector('.err')?.scrollIntoView({ block: 'nearest' }) }, [err])
+  const change = async () => {
+    const was = old.current!.value, word = neu.current!.value
+    if (!was) return setErr({ at: 0, text: 'Wpisz obecne hasło.' })
+    const bad = passwordProblem(word, was, email)
+    if (bad) return setErr({ at: 1, text: bad })
+    if (word !== again.current!.value) return setErr({ at: 2, text: 'Hasła nie są takie same. Wpisz nowe hasło jeszcze raz.' })
+    setBusy(true); setErr(null); setShow(false)
+    try {
+      const others = await cloud!.changePassword(was, word)
+      if (open.current) setDone(others ? 'Inne urządzenia wylogują się najpóźniej w ciągu godziny. Dane na nich zostaną, trzeba tylko zalogować się nowym hasłem.' : 'Nie udało się potwierdzić wylogowania innych urządzeń. Mogą być nadal zalogowane. Jeśli ktoś obcy znał stare hasło, zmień hasło jeszcze raz.')
+      else ui.say('Hasło zmienione')
+    } catch (e) {
+      const c = e instanceof CloudError ? e : null, text = c?.message ?? 'Coś poszło nie tak. Nie wiadomo, czy hasło się zmieniło. Przy następnym logowaniu spróbuj najpierw nowego hasła.'
+      if (!open.current) ui.say(text)
+      else {
+        if (!c || c.code === 'unknown') form.current?.reset()
+        setErr({ at: c?.code === 'current_password_invalid' ? 0 : c?.code === 'same_password' || c?.code === 'weak_password' ? 1 : 3, text })
+      }
+    }
+    setBusy(false); void sync!.run()
+  }
+  if (done) return <Sheet title="Hasło zmienione"><p role="status">{done}</p><button class="btn" onClick={() => ui.close()}>Gotowe</button></Sheet>
+  const field = (at: number, label: string, ref: typeof old, auto: 'current-password' | 'new-password') => (
+    <div>
+      <label><span class="lab">{label}</span><input ref={ref} type={(show ? 'text' : 'password') as 'password'} autocomplete={auto} autocapitalize="off" autocorrect="off" spellcheck={false} enterkeyhint={at === 2 ? 'go' : 'next'} aria-invalid={err?.at === at} aria-describedby={err?.at === at ? 'haslo-blad' : undefined} {...(at > 0 && { passwordrules: `minlength: ${MIN_PASS};` })} /></label>
+      {err?.at === at && <p class="err" role="alert" id="haslo-blad">{err.text}</p>}
+    </div>
+  )
+  return (
+    <Sheet title="Zmień hasło" hold onClose={() => { if (!busy) ui.close() }}>
+      <form ref={form} class="stk" noValidate onSubmit={(e) => { e.preventDefault(); if (!busy) void change() }}>
+        {/* Dla menedżera haseł: wie, które konto zaktualizować. */}
+        <input class="vh" type="email" autocomplete="username" value={email} readOnly tabIndex={-1} aria-hidden="true" />
+        {field(0, 'Obecne hasło', old, 'current-password')}
+        {field(1, `Nowe hasło, co najmniej ${MIN_PASS} znaków`, neu, 'new-password')}
+        {field(2, 'Powtórz nowe hasło', again, 'new-password')}
+        <div><button type="button" class="chip" aria-pressed={show} onClick={() => setShow(!show)}>Pokaż hasła</button></div>
+        {err?.at === 3 && <p class="err" role="alert">{err.text}</p>}
+        <button class="btn" disabled={busy}>{busy ? 'Chwila…' : 'Zmień hasło'}</button>
       </form>
     </Sheet>
   )
