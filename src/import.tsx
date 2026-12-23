@@ -1,28 +1,34 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useMemo, useState } from 'preact/hooks'
+import { syncNow } from './account'
 import { describe, times, useText } from './exercises'
 import { hue } from './cats'
-import { analyze, build, fates, IMPORT_APP, namesakes, readImport, revert, type Analysis, type Built, type Fate, type ImportFile, type Problem, type Undo, type Unit } from './importer'
+import { analyze, build, fates, IMPORT_APP, keyOf, namesakes, readImport, revert, willFill, type Analysis, type Built, type Fate, type ImportFile, type Problem, type Undo, type Unit } from './importer'
+import { forget, past, remember } from './importy'
 import { history } from './logic'
 import type { Client } from './types'
 import { Avatar, Danger, H, Sheet, ui, when } from './ui'
 
-/* Ostatnie importy na tym urządzeniu: same id i skróty treści, bez imion. Dzięki nim można cofnąć import także później. */
-const KEY = 'importy', MAX = 10
-const past = (): Undo[] => { try { const v = JSON.parse(localStorage.getItem(KEY) ?? '[]'); return Array.isArray(v) ? v : [] } catch { return [] } }
-const remember = (list: Undo[]) => { for (let l = list.slice(-MAX); ; l = l.slice(1)) try { localStorage.setItem(KEY, JSON.stringify(l)); return } catch { if (!l.length) return /* bez miejsca zostaje cofnięcie zaraz po imporcie */ } }
-/** Cofa import i mówi, co zostało. */
-function takeBack(u: Undo): string {
+const mine = () => past(localStorage, ui.store.owner)
+/** Cofa import i mówi, co zostało. Przy koncie najpierw pobiera zmiany z innych urządzeń, bo ktoś mógł już użyć tego, co zaraz zniknie. */
+async function takeBack(u: Undo): Promise<{ ok: boolean; text: string }> {
+  if (ui.store.owner && !(await syncNow())) return { ok: false, text: 'Nie cofnięto. Najpierw trzeba pobrać zmiany z innych urządzeń, a chmura teraz nie odpowiada. Sprawdź internet i logowanie, a potem spróbuj ponownie.' }
   const { docs, kept } = revert(ui.store.data, u, Date.now())
-  ui.store.saveAll(docs); remember(past().filter((x) => x.at !== u.at))
+  ui.store.saveAll(docs); forget(localStorage, u.at)
   const left = [kept.clients && `osoby: ${kept.clients}`, kept.sessions && `treningi: ${kept.sessions}`, kept.exercises && `ćwiczenia: ${kept.exercises}`].filter(Boolean).join(', ')
-  return left ? `Zostało to, co było potem zmienione albo użyte: ${left}.` : 'Zniknęło tylko to, co dodał ten plik.'
+  return { ok: true, text: left ? `Zostało to, co było potem zmienione albo użyte: ${left}.` : 'Zniknęło tylko to, co dodał ten plik.' }
+}
+/** Przycisk z potwierdzeniem. Do końca wymiany z chmurą nie da się go stuknąć drugi raz. */
+function UndoButton({ u, done }: { u: Undo; done: (text: string) => void }) {
+  const [busy, setBusy] = useState(false), [err, setErr] = useState('')
+  const go = async () => { setBusy(true); setErr(''); const r = await takeBack(u); setBusy(false); if (r.ok) done(r.text); else setErr(r.text) }
+  return <>{busy ? <button class="btn s" disabled>Cofam…</button> : <Danger label="Cofnij import" onConfirm={() => void go()} />}{err && <p class="err" role="alert">{err}</p>}</>
 }
 const stillHere = (u: Undo) => { const d = ui.store.data; return ([['clients', u.clients], ['sessions', u.sessions], ['exercises', u.exercises]] as const).some(([c, l]) => l.some(([id]) => d[c][id] && !d[c][id]!.deleted)) || !!u.fills.length }
 /** Wiersz w „Dane i konto”: ostatni import, który da się jeszcze cofnąć. */
 export function LastImport() {
-  const [msg, set] = useState(''), u = past().findLast(stillHere)
-  return <>{u && <div class="stk"><p class="mut">Ostatni import: {when(u.at)}, {u.text}.</p><Danger key={u.at} label="Cofnij import" onConfirm={() => set(`Import cofnięty. ${takeBack(u)}`)} /></div>}{msg && <p role="status"><b>{msg}</b></p>}</>
+  const [msg, set] = useState(''), u = mine().findLast(stillHere)
+  return <>{u && <div class="stk"><p class="mut">Ostatni import: {when(u.at)}, {u.text}.</p><UndoButton key={u.at} u={u} done={(t) => set(`Import cofnięty. ${t}`)} /></div>}{msg && <p role="status"><b>{msg}</b></p>}</>
 }
 
 /** Tekst z pliku. Null: to nie JSON. Plik z odpowiedzi AI bywa w ramce ``` albo ucięty. */
@@ -31,7 +37,7 @@ export function parseFile(text: string): { json: unknown } | { error: string } {
   for (const x of [t, /```(?:json)?\s*([\s\S]*?)```/.exec(t)?.[1] ?? '']) try { return { json: JSON.parse(x) } } catch { /* następna próba */ }
   return { error: t.includes(IMPORT_APP) ? 'Plik z notatkami jest ucięty albo uszkodzony. Poproś Claude o cały plik jeszcze raz, najlepiej w mniejszych częściach.' : 'To nie jest plik z tej aplikacji.' }
 }
-export const openImport = (json: unknown) => ui.open(() => <ImportSheet key={KEY} json={json} />)
+export const openImport = (json: unknown) => ui.open(() => <ImportSheet key="import" json={json} />)
 
 /** Lista, która na telefonie nie rysuje setek wierszy naraz. */
 function Some<T>({ list, first = 8, row, what }: { list: T[]; first?: number; row: (x: T, i: number) => ComponentChildren; what: string }) {
@@ -84,8 +90,8 @@ function Ready({ file, warns }: { file: ImportFile; warns: Problem[] }) {
   const rows = useMemo(() => a?.file.people.map((p, i) => {
     const count = (cid: string | null) => { const n: Record<Fate, number> = { new: 0, present: 0, changed: 0, twin: 0 }; for (const f of fates(data, a, p, cid).fate) n[f]++; return n }
     const to = namesakes(data, p).map((c) => ({ c, n: count(c.id) })), seen = to.filter((x) => x.n.present + x.n.changed > 0).sort((x, y) => y.n.present + y.n.changed - x.n.present - x.n.changed)[0]
-    // Wybór robimy sami tylko wtedy, gdy ta osoba ma już treningi z tego pliku.
-    return { p, i, to, fresh: count(null), auto: to.length ? seen?.c.id ?? null : 'new' }
+    // Wybór robimy sami tylko wtedy, gdy ta osoba ma już treningi z tego pliku i nadal tak samo na imię.
+    return { p, i, to, fresh: count(null), auto: to.length ? (seen && keyOf(seen.c.name) === keyOf(p.name) ? seen.c.id : null) : 'new' }
   }) ?? [], [a])
   if (done) return <Finished b={done} asks={(a?.asks ?? []).filter((u) => !answers[u.key]).length} />
   if (!a) return <Sheet title="Import notatek" hold><p role="status">Rozpoznaję ćwiczenia…</p><div class="prog" role="progressbar" aria-label="Postęp" aria-valuenow={Math.round(part * 100)}><i style={{ width: `${part * 100}%` }} /></div></Sheet>
@@ -93,14 +99,16 @@ function Ready({ file, warns }: { file: ImportFile; warns: Problem[] }) {
   const pick = (r: typeof rows[number]) => people[r.i] ?? r.auto, now = (r: typeof rows[number]) => { const to = pick(r); return r.to.find((x) => x.c.id === to)?.n ?? r.fresh }
   const open = rows.filter((r) => !pick(r)), clash = rows.filter((r) => r.to.length), calm = rows.filter((r) => !r.to.length), sum = (f: Fate) => rows.reduce((n, r) => n + (pick(r) ? now(r)[f] : 0), 0)
   const fresh = a.units.filter((u) => u.doc && !u.into && !u.ask), odd = a.units.filter((u) => u.into), known = a.units.filter((u) => !u.doc), all = rows.reduce((n, r) => n + r.p.workouts.length, 0), left = a.asks.filter((u) => !answers[u.key]).length
+  const fills = sum('new') || !file.people.length ? willFill(data, a, answers) : []
   const save = () => {
     if (rev !== revs()) { setNote('Dane w aplikacji właśnie się zmieniły. Sprawdź podgląd jeszcze raz.'); return setA(null) }
     setBusy(true)
     setTimeout(() => {
       // Kopia zapasowa nie jest potrzebna: import tylko dodaje, a zapis jest jeden i niepodzielny.
-      const b = build(ui.store.data, a, { answers, people: rows.map(pick), twins }, Date.now())
+      let b: Built
+      try { b = build(ui.store.data, a, { answers, people: rows.map(pick), twins }, Date.now()) } catch (e) { setBusy(false); return setNote(`Nic nie zapisano. ${(e as Error).message}`) }
       ui.store.saveAll(b.docs)
-      if (b.docs.length) remember([...past(), b.undo])
+      if (b.docs.length) remember(localStorage, b.undo, ui.store.owner)
       setDone(b)
     }, 30)
   }
@@ -115,8 +123,8 @@ function Ready({ file, warns }: { file: ImportFile; warns: Problem[] }) {
       {!!sum('twin') && <div class="ask"><b>Podobne do już zapisanych: {times(sum('twin'))}</b><small>Ta sama osoba, ten sam numer i prawie te same ćwiczenia. Pewnie zostały już wpisane.</small>
         <div class="chips w"><button class="chip" aria-pressed={!twins} onClick={() => setTwins(false)}>Pomiń je</button><button class="chip" aria-pressed={twins} onClick={() => setTwins(true)}>Dodaj mimo to</button></div></div>}
 
-      {!!clash.length && <section class="stk"><h3>Te imiona już masz</h3>
-        {open.length > 1 && open.every((r) => r.to.length === 1) && <button class="btn s" onClick={() => setPeople((x) => x.map((v, i) => v ?? open.find((r) => r.i === i)?.to[0]!.c.id ?? null))}>Dodaj wszystkich do istniejących osób</button>}
+      {!!clash.length && <section class="stk"><h3>Te osoby możesz już mieć</h3>
+        {open.length > 1 && open.every((r) => r.to.length === 1 && keyOf(r.to[0]!.c.name) === keyOf(r.p.name)) && <button class="btn s" onClick={() => setPeople((x) => x.map((v, i) => v ?? open.find((r) => r.i === i)?.to[0]!.c.id ?? null))}>Dodaj wszystkich do istniejących osób</button>}
         {clash.map((r) => <Person key={r.i} name={r.p.name} n={r.p.workouts.length} to={r.to.map((x) => x.c)} value={pick(r)} onPick={(v) => setPeople((x) => x.map((q, i) => (i === r.i ? v : q)))} />)}</section>}
       {!!calm.length && <section class="stk"><h3>Nowe osoby</h3>
         <Some list={calm} what="Pokaż dalsze" row={(r) => <div class="after" key={r.i}><Avatar name={r.p.name} h={(18 + r.i * 67) % 360} /><div><b>{r.p.name}</b><small>{times(r.p.workouts.length)}</small></div></div>} /></section>}
@@ -130,10 +138,14 @@ function Ready({ file, warns }: { file: ImportFile; warns: Problem[] }) {
         {!!fresh.length && <Fold title={`Nowe: ${fresh.length}`}>{() => <Some list={fresh} first={30} what="Pokaż dalsze" row={(u) => <Ex key={u.key} u={u} sub={`${describe(u.doc!)}${u.doc!.base ? ` · wariant: ${nameOf(a, u.doc!.base)}` : ''}`} />} />}</Fold>}
         {!!odd.length && <Fold title={`Znane, ale inaczej zapisane: ${odd.length}`}>{() => <><p class="mut">Na liście będzie jedno ćwiczenie, a te wyniki zostaną osobno.</p><Some list={odd} first={30} what="Pokaż dalsze" row={(u) => <Ex key={u.key} u={u} sub={`W pliku: ${describe(u.doc!)} · na liście: ${nameOf(a, u.into!)}`} />} /></>}</Fold>}
       </section>
+      {!!fills.length && <section class="stk"><h3>Uzupełnię w Twoich ćwiczeniach: {fills.length}</h3>
+        <p class="mut">Tylko puste pola. Zobaczą to też podopieczni w wysłanych treningach.</p>
+        <Some list={fills} first={5} what="Pokaż dalsze" row={(f) => { const e = data.exercises[f.id]!; return <div class="duo" key={f.id}><span class="dot c" style={H(hue(e.cat))} /><span><b>{e.name}</b><small>{f.fields.map((k) => FIELD[k]).join(', ')}</small></span></div> }} /></section>}
       {!!warns.length && <section class="stk"><h3>Zwróć uwagę: {warns.length}</h3><Issues list={warns} /></section>}
     </Sheet>
   )
 }
+const FIELD = { shown: 'nazwa dla podopiecznego', how: 'opis', video: 'film' }
 const nameOf = (a: Analysis, id: string) => ui.store.data.exercises[id]?.name ?? a.units.find((u) => u.doc && u.id === id)?.name ?? '?'
 const named = (u: Unit) => { const e = ui.store.data.exercises[u.id]; return e && e.name !== u.name ? `W aplikacji: ${e.name}` : e ? describe(e) : 'To samo co inne ćwiczenie z pliku' }
 const Ex = ({ u, sub }: { u: Unit; sub: string }) => <div class="duo"><span class="dot c" style={H(hue(u.doc?.cat ?? ui.store.data.exercises[u.id]?.cat ?? ''))} /><span><b>{u.name}</b><small>{sub}</small></span></div>
@@ -144,7 +156,7 @@ function Person({ name, n, to, value, onPick }: { name: string; n: number; to: C
     <div class="ask" role="group" aria-label={`Osoba z pliku: ${name}`}>
       <div><b>{name}</b><small>W pliku: {times(n)}</small></div>
       {to.map((c) => <button class="duo" key={c.id} aria-pressed={value === c.id} onClick={() => onPick(c.id)}><Avatar name={c.name} h={c.hue} /><span><b>Dodaj do: {c.name}</b><small>{last(c)}</small></span></button>)}
-      <button class="duo" aria-pressed={value === 'new'} onClick={() => onPick('new')}><span class="av plus" aria-hidden="true">+</span><span><b>Zrób nową osobę</b><small>Będą dwie osoby o tym imieniu</small></span></button>
+      <button class="duo" aria-pressed={value === 'new'} onClick={() => onPick('new')}><span class="av plus" aria-hidden="true">+</span><span><b>Zrób nową osobę</b><small>{to.some((c) => keyOf(c.name) === keyOf(name)) ? 'Będą dwie osoby o tym imieniu' : `Pod imieniem ${name}`}</small></span></button>
     </div>
   )
 }
@@ -168,7 +180,7 @@ function Finished({ b, asks }: { b: Built; asks: number }) {
           <p>Otwórz kilka treningów i porównaj je z notatkami.</p></> : <p role="status">Wszystko z tego pliku już tu jest.</p>}
         {!!skip && <p class="mut">Pominięte, bo już były: {times(skip)}.</p>}
         {!!asks && !!b.exercises && <p class="mut">Pominięte pytania o podobne ćwiczenia: {asks}. Znajdziesz je w Ćwiczenia → Porządek.</p>}
-        {!!b.docs.length && <><Danger label="Cofnij import" onConfirm={() => set(takeBack(b.undo))} /><p class="mut">Cofnąć możesz też później, w „Dane i konto” na tym urządzeniu.</p></>}
+        {!!b.docs.length && <><UndoButton u={b.undo} done={set} /><p class="mut">Cofnąć możesz też później, w „Dane i konto” na tym urządzeniu.</p></>}
       </>}
     </Sheet>
   )

@@ -3,6 +3,7 @@ import { Cloud, CloudError, MIN_PASS, passwordProblem } from './cloud'
 import { CLOUD } from './config'
 import { cleanResult, fromClient, missingExercises, strayPlan } from './logic'
 import { Sync } from './sync'
+import { claim } from './importy'
 import type { ClientResult } from './types'
 import { isWide, Sheet, ui } from './ui'
 
@@ -15,6 +16,8 @@ function tidy() {
   const p = strayPlan(ui.store.data)
   if (p) ui.store.put('plans', p) // zapis woła tidy ponownie, aż nic nie zostanie
 }
+/** Pełna wymiana z chmurą. True: mamy zmiany ze wszystkich urządzeń, a chmura nasze. */
+export async function syncNow(): Promise<boolean> { await sync?.run(); return sync?.status === 'ok' && !ui.store.pending().length }
 export function startSync() {
   ui.store.subscribe(tidy); tidy()
   if (!cloud) return
@@ -53,6 +56,7 @@ export function Account() {
     await sync!.run()
     if (ui.store.pending().length || sync!.status !== 'ok') { ask(false); return set('Nie wylogowuję: część danych nie jest jeszcze w chmurze. Połącz się z internetem i spróbuj ponownie.') }
     if (!sure) return ask(true)
+    if (ui.store.owner) claim(localStorage, ui.store.owner)
     await cloud!.signOut(); await ui.store.wipe(); ui.go({ v: 'home' }); await sync!.run()
   }
   return (

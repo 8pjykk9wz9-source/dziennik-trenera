@@ -25,7 +25,7 @@ Usuń z plików nazwiska, telefony i adresy e-mail. Zostaw samo imię. Informacj
 1. Najpierw zrób kopię: na telefonie `⋯` na ekranie Podopieczni, potem **Zapisz kopię do pliku**. Na komputerze to samo jest pod **Dane i konto**.
 2. W tym samym oknie stuknij **Wczytaj z pliku** i wskaż `import.json`.
 3. Zobaczysz podgląd. Nic nie jest jeszcze zapisane. Sprawdź liczbę treningów każdej osoby.
-4. Jeśli masz już osobę o tym imieniu, wybierz: dodać do niej czy zrobić nową.
+4. Jeśli możesz już mieć tę osobę, wybierz: dodać do niej czy zrobić nową.
 5. Przy podobnych ćwiczeniach wybierz **To samo** albo **Różne**. Nie wiesz? Pomiń. Wrócą później w **Ćwiczenia → Porządek**.
 6. Stuknij **Wczytaj**.
 
@@ -41,4 +41,4 @@ Rób po kilka osób naraz. Długie notatki Claude podzieli na części: wczytuj 
 
 ## Coś poszło nie tak
 
-Stuknij **Cofnij import** zaraz po wczytaniu albo później w oknie **Dane i konto**, na tym samym urządzeniu. Zniknie tylko to, co dodał ten plik. Zostanie wszystko, co potem zmieniłeś albo czego użyłeś.
+Stuknij **Cofnij import** zaraz po wczytaniu albo później w oknie **Dane i konto**, na tym samym urządzeniu. Zniknie tylko to, co dodał ten plik. Zostanie wszystko, co potem zmieniłeś albo czego użyłeś, także na innym urządzeniu. Jeśli masz konto, cofnięcie wymaga internetu.

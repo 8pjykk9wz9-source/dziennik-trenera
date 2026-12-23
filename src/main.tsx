@@ -147,10 +147,11 @@ function BackupSheet() {
   }
   const load = async (f?: File) => {
     if (!f) return
+    if (f.size > 50e6) return set('Ten plik jest za duży, żeby go tu wczytać.')
     const x = parseFile(await f.text())
     if ('error' in x) return set(x.error)
     const { json } = x
-    if (isImport(json)) return openImport(json)
+    if (isImport(json)) return f.size > 10e6 ? set('Ten plik z notatkami jest za duży. Poproś Claude o kilka mniejszych, po kilka osób w każdym.') : openImport(json)
     try { const n = ui.store.restore(json); set(n ? `Wczytano pozycje: ${n}.` : 'Wszystko z tego pliku już tu jest.') } catch (e) { set((e as Error).message) }
   }
   return (

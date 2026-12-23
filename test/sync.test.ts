@@ -136,3 +136,9 @@ it('połączenie ćwiczeń w przeciwne strony na dwóch telefonach: jedno zostaj
   a.store.putAll('exercises', separate(a.store.data, 'b', Date.now())); await trade()
   for (const s of [a.store, b.store]) { expect(visible(s.data)).toHaveLength(3); expect(plain(s)).toStrictEqual(was) }
 })
+it('znak zerowy, ucięta emotka i bardzo duży dokument nie zatrzymują wysyłania reszty', async () => {
+  const e = await fresh(), a = await phone(e), c1 = (id: string, note: string) => a.store.put('clients', { id, updatedAt: 0, name: id, hue: 0, note })
+  c1('zero', 'ból\u0000 kolana'); c1('emotka', '💪'.slice(0, 1) + 'ok 💪'); c1('pelny', 'a,"'.repeat(240000)); c1('za-duzy', 'x'.repeat(1e6)); c1('zwykly', 'ok')
+  await a.sync.run(); const docs = Object.fromEntries((await c.docs(e)).map((d: any) => [d.data.id, d.data.note])); expect(docs).toMatchObject({ zero: 'ból kolana', emotka: 'ok 💪', zwykly: 'ok' }); expect(docs['za-duzy']).toBe(undefined)
+  expect(a.store.pending().map((p) => p.data.id).filter((x) => x !== 'pelny')).toEqual(['za-duzy']); expect(a.sync.status).toBe('error'); a.store.put('clients', { id: 'za-duzy', updatedAt: 0, name: 'x', hue: 0, note: 'krócej' }); a.store.put('clients', { id: 'pelny', updatedAt: 0, name: 'x', hue: 0, note: 'a'.repeat(980000) }); await a.sync.run(); expect(a.sync.status).toBe('ok'); expect(a.store.pending()).toEqual([])
+})

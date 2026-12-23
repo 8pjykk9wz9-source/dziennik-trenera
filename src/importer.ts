@@ -225,17 +225,18 @@ export function* analyze(data: Data, file: ImportFile): Generator<number, Analys
     if (++i % 10 === 0) yield i / order.length
     // Ta nazwa była już wczytana. Trener mógł ją potem zmienić albo połączyć i to obowiązuje.
     // Zmiana na zupełnie inną nazwę mogła zrobić z niego inne ćwiczenie: wtedy szukamy dalej, a na końcu pytamy.
+    // Dawne nazwy z pliku tego nie rozstrzygają, chyba że trener sam dopisał właśnie tę.
     let was: Exercise | undefined, id = u.id
     for (let k = 2; ; k++) {
       const had = data.exercises[id]
       if (!had || had.deleted) break
-      if (keyOf(had.name) === keyOf(u.name) || compare({ name: u.name }, { name: had.name, aliases: had.aliases }).verdict === 'same') { was = undefined; u.id = id; break }
+      if (keyOf(had.name) === keyOf(u.name) || compare(u.name, had.name).verdict === 'same' || had.aliases.some((x) => keyOf(x) === keyOf(u.name))) { was = undefined; u.id = id; break }
       was ??= had; id = `${u.id}-${k}`
     }
     if (data.exercises[id] && !data.exercises[id]!.deleted) continue
     u.id = id
     const q = { name: u.name, measure: u.rec.measure, weight: u.rec.weight, unit: u.rec.weight === 'none' ? undefined : u.rec.unit, perSide: u.rec.perSide }
-    const hits = m.find(q, 12), same = hits.filter((h) => h.verdict === 'same' && !h.separate)
+    const hits = m.find(q, 12), same = hits.filter((h) => h.verdict === 'same' && !h.separate && (!was || top(h.entry.id) !== canon(data, was.id)))
     const exact = same.find((h) => keyOf(h.entry.name) === keyOf(u.name)) ?? same[0]
     if (exact) { u.id = exact.entry.id; continue }
     const doc: Exercise = { id: u.id, updatedAt: 0, name: u.name, aliases: [], cat: cat(u.f.category), ...u.rec, step: stepOf(u.rec), rir: false,
@@ -245,8 +246,8 @@ export function* analyze(data: Data, file: ImportFile): Generator<number, Analys
     const twin = hits.find((h) => h.separate && compare({ name: u.name }, { name: h.entry.name, aliases: h.entry.aliases }).verdict === 'same')
     const main = u.alias ? units.get(`${keyOf(u.f.name)}|${recKey(u.f)}`) : undefined, likely = hits.find((h) => h.verdict === 'likely')
     const nameOf = (id: string) => (fresh.get(id) ?? data.exercises[id])!.name
-    if (twin) { u.into = top(twin.entry.id); root.set(doc.id, u.into) }
-    else if (was) { const to = canon(data, was.id); u.ask = { to, name: nameOf(to), reason: 'Tak nazywało się w poprzednim pliku, a potem zmieniono mu nazwę' } }
+    if (was) { const to = canon(data, was.id); u.ask = { to, name: nameOf(to), reason: 'Tak nazywało się w poprzednim pliku, a potem zmieniono mu nazwę' } }
+    else if (twin) { u.into = top(twin.entry.id); root.set(doc.id, u.into) }
     else if (main) { const to = top(main.id), odd = recording(u.rec, main.rec); u.ask = { to, name: nameOf(to), reason: `W pliku podane jako inna nazwa${odd.length ? `, ale inny zapis wyniku: ${odd.join(', ')}` : ''}` } }
     else if (likely) { const to = top(likely.entry.id); u.ask = { to, name: nameOf(to), reason: likely.reason } }
     else {

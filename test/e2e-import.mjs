@@ -1,10 +1,11 @@
 // Import notatek na iPhonie i komputerze: node test/e2e-import.mjs [folder na zrzuty]. Dane są zmyślone.
-import { spawn } from 'node:child_process'
+import { execSync, spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { devices, webkit } from 'playwright'
+import { cloud, PASS } from './chmura.mjs'
 const SHIFT = Number(process.env.PORT_SHIFT ?? 0), [shots] = process.argv.slice(2), URL_ = `http://localhost:${4192 + SHIFT}/`, now = Date.now()
 const dir = mkdtempSync(join(tmpdir(), 'dziennik-')), file = (name, x) => { const p = join(dir, name); writeFileSync(p, typeof x === 'string' ? x : JSON.stringify(x)); return p }
 const ex = (id, name, cat, p = {}) => ({ id, updatedAt: 1, name, aliases: [], cat, measure: 'reps', weight: 'total', unit: 'kg', step: 2.5, perSide: false, rir: false, ...p })
@@ -12,6 +13,7 @@ const exercises = [ex('db', 'DB bench press', 'hpush', { weight: 'perHand' }), e
 const at = now - 9 * 86400000, old = { id: 's1', updatedAt: 1, clientId: 'k', planId: '', name: '#40', title: 'Stary trening', startedAt: at, endedAt: at + 3600000, cur: null, rest: null, watch: null, blocks: [{ section: 'main', sets: { min: 1, max: 1 }, rest: 60, items: [{ id: 't1', exId: 'db', ex: exercises[0], amount: null, load: null, note: '', sets: [{ id: 'q1', at, by: 'trener', amount: 8, weight: 20 }] }] }] }
 const backup = file('kopia.json', { app: 'dziennik-trenera', version: 1, clients: [{ id: 'k', updatedAt: 1, name: 'Kasia', hue: 200, note: 'moja notatka' }], exercises, plans: [], sessions: [old] })
 const notes = JSON.parse(readFileSync('test/import/notatki-zmyslone.json')); notes.clients.push({ name: 'Bartek', workouts: [{ name: '#1', date: '2026-04-02', exercises: [{ name: 'hollow body', planned: { amount: 30 }, sets: [{ amount: 25 }] }, { name: 'sl rdl', remark: 'boli kolano' }] }] })
+Object.assign(notes.exercises.find((e) => /db bench|dumbb?ell? bench/i.test(e.name)), { clientName: 'Wyciskanie hantli', video: 'https://example.com/film' })
 const good = file('import.json', notes), fenced = file('import-ramka.json', `Oto plik:\n\`\`\`json\n${JSON.stringify(notes)}\n\`\`\``), cut = file('uciety.json', JSON.stringify(notes).slice(0, 900)), alien = file('obcy.json', { foo: 1 })
 const wrong = structuredClone(notes); wrong.clients[0].workouts[1].exercises[1].sets[0] = { reps: 10, weight: 14 }; wrong.clients[0].injuries = ['x']; const bad = file('bledny.json', wrong)
 // Duży plik: 40 osób, 3200 wpisów, 480 nazw z literówkami.
@@ -41,11 +43,13 @@ try {
     await choose(bad); await sheet.getByText('Plik wymaga poprawek').waitFor(); await sheet.getByText('Kasia › #2 › dumbell bench press › seria 1').first().waitFor(); await sheet.getByText(/Nieznane pole „reps”/).waitFor(); await sheet.getByText(/nie przyjmuje informacji o zdrowiu/).waitFor(); await fits(); await tall(); await shot('1-bledy'); await btn('Zamknij').click()
 
     // podgląd: nic nie zapisane, wybór osoby jest konieczny
-    await open(); await choose(good); await sheet.getByText('Te imiona już masz').waitFor(); assert.ok(await btn('Wczytaj').isDisabled()); await sheet.getByText('Najpierw wybierz, do kogo dodać: Kasia').waitFor(); await fits(); await tall(); await shot('2-podglad')
+    await open(); await choose(good); await sheet.getByText('Te osoby możesz już mieć').waitFor(); assert.ok(await btn('Wczytaj').isDisabled()); await sheet.getByText('Najpierw wybierz, do kogo dodać: Kasia').waitFor(); await fits(); await tall(); await shot('2-podglad')
     await sheet.getByRole('group', { name: 'Osoba z pliku: Kasia' }).getByRole('button', { name: 'Dodaj do: Kasia' }).click(); assert.ok(await btn('Wczytaj').isEnabled())
     const ask = sheet.getByRole('group', { name: 'narow grip pulldowns i Narrow grip pulldowns' }); await ask.scrollIntoViewIfNeeded(); await shot('3-pytanie'); await ask.getByRole('button', { name: 'To samo' }).click(); assert.equal(await ask.getByRole('button', { name: 'To samo' }).getAttribute('aria-pressed'), 'true')
     await btn(/^Rozpoznane: \d+/).click(); await btn(/^Nowe: \d+/).click(); await btn(/^Znane, ale inaczej zapisane: 1/).click(); await sheet.getByText(/wyglądają|Wygląda na informację o zdrowiu/).first().waitFor(); await fits(); await tall(); await btn(/^Rozpoznane/).scrollIntoViewIfNeeded(); await shot('4-cwiczenia'); await sheet.locator('.bd').evaluate((x) => x.scrollTo(0, x.scrollHeight)); await shot('5-uwagi')
     await page.waitForTimeout(200); assert.equal(JSON.stringify(await stored()), before, 'podgląd nie może niczego zapisać')
+
+    const fill = sheet.getByText('Uzupełnię w Twoich ćwiczeniach: 1'); await fill.scrollIntoViewIfNeeded(); await sheet.getByText('nazwa dla podopiecznego, film').waitFor(); await fits(); await shot('5b-uzupelnie')
 
     // zapis i podsumowanie
     await btn('Wczytaj').click(); await sheet.getByText('Dodane treningi').waitFor(); assert.match(await sheet.locator('.sum').innerText(), /4[\s\S]*11[\s\S]*7/); await fits(); await tall(); await shot('6-gotowe'); await page.waitForTimeout(300)
@@ -67,5 +71,22 @@ try {
     await btn('Cofnij import').click(); await btn('Na pewno? Stuknij jeszcze raz').click(); await sheet.getByText('Zniknęło tylko to, co dodał ten plik.').waitFor(); await shot('12-cofniety'); await page.waitForTimeout(700); assert.deepEqual(await live(), [1, 3, 1]); await btn('Gotowe').click(); assert.equal(await page.locator(wide ? 'tbody tr' : '.row:has(.av)').count(), 1)
     await page.close()
   }
+
+  // przy koncie: bez chmury cofnięcie odmawia i niczego nie rusza, a z chmurą zostawia to, co dopisało drugie urządzenie
+  const c = await cloud(4193 + SHIFT), out = mkdtempSync(join(tmpdir(), 'dziennik-www-')); execSync(`npx vite build --outDir "${out}" --emptyOutDir`, { env: { ...process.env, VITE_CLOUD_URL: c.url, VITE_CLOUD_KEY: 'klucz' }, stdio: 'ignore' })
+  const two = spawn('npx', ['vite', 'preview', '--port', String(4191 + SHIFT), '--strictPort', '--bypass-lock', '--outDir', out], { stdio: 'ignore', detached: true })
+  try {
+    const dev = async () => {
+      const ctx = await b.newContext({ ...phone, colorScheme: 'light' }), page = await ctx.newPage(), btn = (name) => page.getByRole('button', { name, exact: true }); page.on('pageerror', (e) => errors.push(String(e))); page.setDefaultTimeout(8000)
+      for (let i = 0; ; i++) try { await page.goto(`http://localhost:${4191 + SHIFT}/`); break } catch (e) { if (i > 20) throw e; await new Promise((r) => setTimeout(r, 300)) }
+      await btn('Zaloguj się i włącz kopię w chmurze').click(); await page.getByLabel('E-mail').fill('trener@example.test'); await page.getByLabel('Hasło', { exact: true }).fill(PASS); await btn('Zaloguj').click(); await page.getByText('Wszystko zapisane w chmurze').waitFor()
+      return { page, btn, menu: async () => { await btn('Dane i konto').click(); await page.locator('.sheet').waitFor() } }
+    }
+    const one = await dev(); await one.menu(); await one.page.locator('input[type=file]').setInputFiles(good); await one.btn('Wczytaj').click(); await one.page.getByText('Dodane treningi').waitFor(); await one.btn('Gotowe').click(); await one.page.getByText('Wszystko zapisane w chmurze').waitFor()
+    const other = await dev(); await other.page.locator('.row', { hasText: 'Kasia' }).click(); await other.btn('Dodaj kontuzję').click(); await other.page.locator('.sheet input, .sheet textarea').first().fill('bark'); await other.page.locator('.sheet').getByRole('button', { name: 'Dodaj kontuzję' }).click(); await other.page.getByText('bark').first().waitFor()
+    for (let i = 0; !(await c.docs('trener@example.test')).some((d) => d.data.injuries?.length); i++) { assert.ok(i < 40, 'kontuzja nie doszła do chmury'); await new Promise((r) => setTimeout(r, 250)) }
+    c.state.down = true; await one.menu(); await one.btn('Cofnij import').click(); await one.btn('Na pewno? Stuknij jeszcze raz').click(); await one.page.getByText(/^Nie cofnięto\./).waitFor(); if (shots) await one.page.screenshot({ path: join(shots, 'chmura-1-odmowa.png') }); await one.btn('Zamknij').click(); assert.equal(await one.page.locator('.row:has(.av)').count(), 2)
+    c.state.down = false; await one.menu(); await one.btn('Cofnij import').click(); await one.btn('Na pewno? Stuknij jeszcze raz').click(); await one.page.getByText(/^Import cofnięty\. Zostało.*osoby: 1/).waitFor(); if (shots) await one.page.screenshot({ path: join(shots, 'chmura-2-cofniety.png') }); await one.btn('Zamknij').click(); assert.equal(await one.page.locator('.row:has(.av)').count(), 1); await one.page.getByText('Kasia').first().waitFor()
+  } finally { try { process.kill(-two.pid) } catch { /* już nie działa */ } await c.close() }
   assert.deepEqual(errors, []); await b.close(); console.log('OK: import notatek')
 } finally { try { process.kill(-server.pid) } catch { console.error('serwer testowy zniknął wcześniej') } }
